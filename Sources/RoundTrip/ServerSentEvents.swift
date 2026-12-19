@@ -44,12 +44,77 @@ public struct ServerSentEvents: AsyncSequence {
     public typealias Element = ServerSentEvent
     public typealias Failure = any Error
 
-    static let mimeType = "text/event-stream"
+    package static let mimeType = "text/event-stream"
 
     private let bytes: URLSession.AsyncBytes
 
     init(bytes: URLSession.AsyncBytes) {
         self.bytes = bytes
+    }
+
+    /// What a stream throws for a status its caller rejects.
+    package enum InvalidStatusError: Sendable {
+        /// `ApiError.invalidStatusCode` with the status only. The connection closes without reading the body.
+        case statusCode
+
+        /// `ApiError.invalidStatusCode` with an `ApiResponse` holding the body and headers.
+        /// The body is read to its end before the connection closes.
+        case statusCodeAndResponse
+    }
+
+    /// Creates the events of a response once its headers arrive, or closes the connection and throws.
+    ///
+    /// - parameter bytes: The response body
+    /// - parameter response: The response
+    /// - parameter isValidStatus: Whether the caller accepts a status
+    /// - parameter invalidStatusError: What to throw for a rejected status
+    /// - throws: `URLError(.badServerResponse)` when the response is not HTTP,
+    ///   `ApiError.invalidStatusCode` for a rejected status, `ApiError.responseDecodingFailed` when
+    ///   the response is not `text/event-stream`, or the transfer error mapped to an `ApiError`
+    ///   while reading a rejected body.
+    package init(
+        bytes: URLSession.AsyncBytes,
+        response: URLResponse,
+        isValidStatus: (Int) -> Bool,
+        invalidStatusError: InvalidStatusError
+    ) async throws {
+        guard let response = response as? HTTPURLResponse else {
+            bytes.task.cancel()
+            throw URLError(.badServerResponse)
+        }
+
+        guard isValidStatus(response.statusCode) else {
+            switch invalidStatusError {
+                case .statusCode:
+                    bytes.task.cancel()
+                    throw ApiError.invalidStatusCode(response.statusCode)
+                case .statusCodeAndResponse:
+                    let data = try await Self.readToEnd(bytes)
+                    throw ApiError.invalidStatusCode(response.statusCode, ApiResponse(data: data, response: response))
+            }
+        }
+
+        guard response.mimeType?.lowercased() == Self.mimeType else {
+            bytes.task.cancel()
+            throw ApiError.responseDecodingFailed(nil, URLError(.cannotParseResponse))
+        }
+
+        self.init(bytes: bytes)
+    }
+
+    private static func readToEnd(_ bytes: URLSession.AsyncBytes) async throws -> Data {
+        defer {
+            bytes.task.cancel()
+        }
+        do {
+            var data = Data()
+            for try await byte in bytes {
+                data.append(byte)
+            }
+            return data
+        } catch {
+            throw error.asApiError
+        }
     }
 
     public func makeAsyncIterator() -> AsyncIterator {
@@ -108,22 +173,12 @@ public extension HttpClient {
         request.setValue(ServerSentEvents.mimeType, forHTTPHeaderField: "Accept")
 
         let (bytes, response) = try await currentSession().bytes(for: request)
-        guard let response = response as? HTTPURLResponse else {
-            bytes.task.cancel()
-            throw URLError(.badServerResponse)
-        }
-
-        guard (200 ..< 300).contains(response.statusCode) else {
-            bytes.task.cancel()
-            throw ApiError.invalidStatusCode(response.statusCode)
-        }
-
-        guard response.mimeType?.lowercased() == ServerSentEvents.mimeType else {
-            bytes.task.cancel()
-            throw ApiError.responseDecodingFailed(nil, URLError(.cannotParseResponse))
-        }
-
-        return ServerSentEvents(bytes: bytes)
+        return try await ServerSentEvents(
+            bytes: bytes,
+            response: response,
+            isValidStatus: { (200 ..< 300).contains($0) },
+            invalidStatusError: .statusCode
+        )
     }
 }
 
