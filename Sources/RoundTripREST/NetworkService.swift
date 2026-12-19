@@ -253,6 +253,26 @@
             return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
         }
 
+        /// Opens a WebSocket connection
+        ///
+        /// When the server answers `401` to a handshake with a `Bearer` token, the method refreshes
+        /// the token once through the configured ``AccessTokenRefresher`` and retries with the new
+        /// token, as ``execute(request:)`` does. The method returns once the server accepts the handshake.
+        /// - parameter request: The URL Request
+        /// - returns: The open connection
+        public func webSocket(request: URLRequest) async throws -> WebSocketConnection {
+            do {
+                return try await session.openWebSocket(request)
+            } catch let error as ApiError {
+                guard case .invalidStatusCode(401, _) = error,
+                      let failedAccessToken = bearerToken(from: request),
+                      let accessToken = try await refreshAccessToken(after: failedAccessToken) else {
+                    throw error
+                }
+                return try await session.openWebSocket(replacingBearerToken(in: request, with: accessToken))
+            }
+        }
+
         /// Cancel all
         public func cancelAll() {
             session.getAllTasks { tasks in

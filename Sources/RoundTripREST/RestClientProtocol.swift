@@ -138,6 +138,15 @@
             request: some URLRequestConvertible,
             validStatusCode: [Int]
         ) async throws -> ServerSentEvents
+
+        /// Opens a WebSocket connection
+        ///
+        /// The method returns once the server accepts the WebSocket handshake. Send messages on the
+        /// result, and iterate it to receive them.
+        /// - Parameter request: The request specification
+        /// - Returns: The open connection
+        /// - Throws: ApiError if the request fails or the server rejects the handshake
+        func webSocket(request: some URLRequestConvertible) async throws -> WebSocketConnection
     }
 
     public extension RestClientProtocol {
@@ -153,6 +162,15 @@
                 request: createRequest(request).acceptingServerSentEvents(),
                 validStatusCode: validStatusCode
             )
+        }
+    }
+
+    public extension RestClientProtocol {
+        /// Opens a WebSocket connection through ``networkService``.
+        ///
+        /// The request gets the base URL and default headers from ``createRequest(_:)``.
+        func webSocket(request: some URLRequestConvertible) async throws -> WebSocketConnection {
+            try await networkService.webSocket(request: createRequest(request))
         }
     }
 

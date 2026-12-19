@@ -182,6 +182,29 @@
             }
         }
 
+        /// Open a WebSocket connection
+        ///
+        /// The request gets the base URL and default headers. It runs on the network service, so
+        /// ``NetworkService`` applies its server trust policy and refreshes an expired access token
+        /// once on `401`. The method returns once the server accepts the handshake. Send messages on
+        /// the result, and iterate it to receive them.
+        ///
+        /// - parameter request: The request
+        /// - returns: The open connection
+        /// - throws: `ApiError.invalidStatusCode` with the response headers when the server answers
+        ///   the handshake with a status other than `101`, or the error from request construction
+        ///   or the transfer. `ApiError`s are also sent to the error subject.
+        public func webSocket(request: some URLRequestConvertible) async throws -> WebSocketConnection {
+            do {
+                return try await networkService.webSocket(request: createRequest(request))
+            } catch {
+                if let error = error as? ApiError {
+                    errorSubject.send(error)
+                }
+                throw error
+            }
+        }
+
         /// Validate Response
         private func validateResponse(response: ApiResponse, validStatusCode: [Int]) throws {
             try response.checkForStatusCodeValidity(validStatusCode: validStatusCode)

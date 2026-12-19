@@ -77,6 +77,16 @@
         ///   the transfer error mapped to an `ApiError`.
         func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents
 
+        /// Opens a WebSocket connection
+        ///
+        /// The method returns once the server accepts the WebSocket handshake. A default
+        /// implementation opens the connection on ``session`` without access-token refresh.
+        /// - Parameter request: The URLRequest to send
+        /// - Returns: The open connection
+        /// - Throws: `ApiError.invalidStatusCode` with the response headers when the server answers
+        ///   the handshake with a status other than `101`, or the transfer error mapped to an `ApiError`.
+        func webSocket(request: URLRequest) async throws -> WebSocketConnection
+
         /// Cancels all ongoing network operations
         func cancelAll()
 
@@ -96,7 +106,23 @@
         }
     }
 
+    public extension NetworkServiceProtocol {
+        /// Opens a WebSocket connection on ``session`` without access-token refresh.
+        func webSocket(request: URLRequest) async throws -> WebSocketConnection {
+            try await session.openWebSocket(request)
+        }
+    }
+
     extension URLSession {
+        /// Opens a WebSocket connection, mapping transfer errors to `ApiError`.
+        func openWebSocket(_ request: URLRequest) async throws -> WebSocketConnection {
+            do {
+                return try await WebSocketConnection.open(request, on: self)
+            } catch {
+                throw error.asApiError
+            }
+        }
+
         /// Starts a streaming request, mapping transfer errors to `ApiError`.
         func serverSentEventBytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
             do {
