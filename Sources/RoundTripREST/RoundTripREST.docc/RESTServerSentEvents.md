@@ -1,0 +1,41 @@
+# Server-sent events
+
+[Documentation index](<doc:RoundTripREST>)
+
+Open a `text/event-stream` response with ``RestClient/serverSentEvents(request:validStatusCode:)``. This is the recommended path for REST clients. The request gets the client's base URL and default headers, plus `Accept: text/event-stream`. The method returns once success headers arrive. Iterate the result to receive each `ServerSentEvent` as the server sends it.
+
+```swift
+struct UpdatesRequest: URLRequestConvertible {
+    var lastEventID: String?
+
+    func buildRequest(baseUrl: URL?, encoder: JSONEncoder) throws -> URLRequest {
+        guard let baseUrl else { throw ApiError.invalidURL }
+        var request = URLRequest(url: baseUrl.appending(path: "updates"))
+        request.setValue(lastEventID, forHTTPHeaderField: "Last-Event-ID")
+        return request
+    }
+}
+
+let events = try await client.serverSentEvents(request: UpdatesRequest())
+for try await event in events where event.event == "update" {
+    print(event.data)
+}
+```
+
+The request runs on the network service. ``NetworkService`` applies its server trust policy, and when the server answers `401` to a request with a `Bearer` token, it refreshes the token once through its ``AccessTokenRefresher`` and retries, as it does for `execute`.
+
+The default valid status code is `200`. A status outside `validStatusCode` throws `ApiError.invalidStatusCode` with an `ApiResponse` that holds the response body and headers. A success response with another content type throws `ApiError.responseDecodingFailed`. Errors go to the client's error subject, as they do for `execute`.
+
+Iteration ends when the server closes the stream. Cancelling the iterating task closes the connection.
+
+## Resuming a stream
+
+The client does not reconnect, and `ServerSentEvent.retry` is informational. To resume, open a new stream whose request sends the last received `ServerSentEvent.id` in a `Last-Event-ID` header:
+
+```swift
+let resumed = try await client.serverSentEvents(request: UpdatesRequest(lastEventID: lastEvent.id))
+```
+
+## Custom network services
+
+``NetworkServiceProtocol`` provides a default ``NetworkServiceProtocol/serverSentEvents(request:validStatusCode:)`` that streams on the conformer's `session` without refreshing access tokens. Implement the method to add your own refresh or retry behavior.

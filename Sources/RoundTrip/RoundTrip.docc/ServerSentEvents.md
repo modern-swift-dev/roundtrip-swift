@@ -26,3 +26,7 @@ if let id = lastEvent.id {
 }
 let resumed = try await HttpClient().serverSentEvents(request: resume)
 ```
+
+## REST clients
+
+Clients built on RoundTripREST should call `RestClient.serverSentEvents(request:validStatusCode:)` instead. It returns the same ``ServerSentEvents`` sequence, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and throws `ApiError.invalidStatusCode` with the response body and headers. RoundTripREST's Server-sent events article covers it, including resumption with `Last-Event-ID`.

@@ -15,6 +15,7 @@ The watchOS lane runs the remaining compatible suites. Five Mocker-backed test f
 ### Essentials
 
 - <doc:RESTClient>
+- <doc:RESTServerSentEvents>
 - <doc:ErrorsAndDecoding>
 - <doc:CancellationAndConcurrency>
 
