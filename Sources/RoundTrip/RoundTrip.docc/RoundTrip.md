@@ -4,7 +4,7 @@ Build requests and perform HTTP transfers on Apple platforms.
 
 ## Overview
 
-Use ``URLRequestBuilder`` to construct a request, then pass it to ``HttpClient``. `HttpClient` has async data, upload, multipart, file-upload, and download operations. Combine publishers and WebSockets are also available on the supported Apple platforms.
+Use ``URLRequestBuilder`` to construct a request, then pass it to ``HttpClient``. `HttpClient` has async data, upload, multipart, file-upload, and download operations. Server-sent events stream through `serverSentEvents(request:)`. Combine publishers and WebSockets are also available on the supported Apple platforms.
 
 ## Topics
 
@@ -20,6 +20,7 @@ Use ``URLRequestBuilder`` to construct a request, then pass it to ``HttpClient``
 - <doc:Multipart>
 - <doc:Downloads>
 - <doc:WebSockets>
+- <doc:ServerSentEvents>
 
 ### Errors and execution
 

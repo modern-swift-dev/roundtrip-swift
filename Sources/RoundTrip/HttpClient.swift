@@ -43,7 +43,7 @@ public final class HttpClient: Sendable {
         state = Mutex(State(session: session, configuration: configuration))
     }
 
-    private func currentSession() -> URLSession {
+    func currentSession() -> URLSession {
         state.withLock { state in
             state.session
         }
