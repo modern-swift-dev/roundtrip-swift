@@ -124,6 +124,44 @@
             progress: Progress?,
             validStatusCode: [Int]
         ) async throws -> ApiResponse
+
+        /// Opens a server-sent events stream
+        ///
+        /// The request is sent with an `Accept: text/event-stream` header. The method returns once
+        /// success headers arrive; iterate the result to receive events.
+        /// - Parameters:
+        ///   - request: The request specification
+        ///   - validStatusCode: HTTP status codes considered valid for this request
+        /// - Returns: The events of the response body
+        /// - Throws: ApiError if the request fails or the response is not a valid event stream
+        func serverSentEvents(
+            request: some URLRequestConvertible,
+            validStatusCode: [Int]
+        ) async throws -> ServerSentEvents
+    }
+
+    public extension RestClientProtocol {
+        /// Opens a server-sent events stream through ``networkService``.
+        ///
+        /// The request gets the base URL and default headers from ``createRequest(_:)`` and an
+        /// `Accept: text/event-stream` header.
+        func serverSentEvents(
+            request: some URLRequestConvertible,
+            validStatusCode: [Int]
+        ) async throws -> ServerSentEvents {
+            try await networkService.serverSentEvents(
+                request: createRequest(request).acceptingServerSentEvents(),
+                validStatusCode: validStatusCode
+            )
+        }
+    }
+
+    extension URLRequest {
+        func acceptingServerSentEvents() -> URLRequest {
+            var request = self
+            request.setValue(ServerSentEvents.mimeType, forHTTPHeaderField: "Accept")
+            return request
+        }
     }
 
 #endif

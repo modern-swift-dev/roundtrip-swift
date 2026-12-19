@@ -150,6 +150,38 @@
             }
         }
 
+        /// Open a server-sent events stream
+        ///
+        /// The request gets the base URL and default headers, and an `Accept: text/event-stream`
+        /// header. It runs on the network service, so ``NetworkService`` applies its server trust
+        /// policy and refreshes an expired access token once on `401`. The method returns once
+        /// success headers arrive; iterate the result to receive events.
+        ///
+        /// The client does not reconnect when the stream ends. To resume, open a new stream with
+        /// the last received `ServerSentEvent.id` in a `Last-Event-ID` header.
+        ///
+        /// - parameter request: The request
+        /// - parameter validStatusCode: HTTP status codes considered valid for this request
+        /// - returns: The events of the response body
+        /// - throws: `ApiError.invalidStatusCode` with the response body and headers for a status
+        ///   outside `validStatusCode`, `ApiError.responseDecodingFailed` when the response is not
+        ///   `text/event-stream`, or the error from request construction or the transfer.
+        ///   `ApiError`s are also sent to the error subject.
+        public func serverSentEvents(
+            request: some URLRequestConvertible,
+            validStatusCode: [Int] = [200]
+        ) async throws -> ServerSentEvents {
+            do {
+                let request = try createRequest(request).acceptingServerSentEvents()
+                return try await networkService.serverSentEvents(request: request, validStatusCode: validStatusCode)
+            } catch {
+                if let error = error as? ApiError {
+                    errorSubject.send(error)
+                }
+                throw error
+            }
+        }
+
         /// Validate Response
         private func validateResponse(response: ApiResponse, validStatusCode: [Int]) throws {
             try response.checkForStatusCodeValidity(validStatusCode: validStatusCode)

@@ -63,11 +63,60 @@
         /// - Throws: ApiError if download fails
         func download(url: URL, in directory: URL, progress: Progress?) async throws -> URL
 
+        /// Opens a server-sent events stream
+        ///
+        /// The method returns once success headers arrive. Iterate the result to receive events.
+        /// A default implementation sends the request on ``session`` without access-token refresh.
+        /// - Parameters:
+        ///   - request: The URLRequest to send
+        ///   - validStatusCode: HTTP status codes considered valid for this request
+        /// - Returns: The events of the response body
+        /// - Throws: `ApiError.invalidStatusCode` with the response body and headers for a status
+        ///   outside `validStatusCode`, `ApiError.responseDecodingFailed` when the response is not
+        ///   `text/event-stream`, `URLError(.badServerResponse)` when the response is not HTTP, or
+        ///   the transfer error mapped to an `ApiError`.
+        func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents
+
         /// Cancels all ongoing network operations
         func cancelAll()
 
         /// Invalidates the session and cancels ongoing operations
         func invalidate()
+    }
+
+    public extension NetworkServiceProtocol {
+        /// Opens a server-sent events stream on ``session`` without access-token refresh.
+        func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
+            let (bytes, response) = try await session.serverSentEventBytes(for: request)
+            return try await ServerSentEvents(
+                bytes: bytes,
+                response: response,
+                validStatusCode: validStatusCode
+            )
+        }
+    }
+
+    extension URLSession {
+        /// Starts a streaming request, mapping transfer errors to `ApiError`.
+        func serverSentEventBytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+            do {
+                return try await bytes(for: request)
+            } catch {
+                throw error.asApiError
+            }
+        }
+    }
+
+    extension ServerSentEvents {
+        /// Validates a REST stream response. A rejected status throws with the response body and headers.
+        init(bytes: URLSession.AsyncBytes, response: URLResponse, validStatusCode: [Int]) async throws {
+            try await self.init(
+                bytes: bytes,
+                response: response,
+                isValidStatus: validStatusCode.contains,
+                invalidStatusError: .statusCodeAndResponse
+            )
+        }
     }
 
 #endif

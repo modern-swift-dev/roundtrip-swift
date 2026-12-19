@@ -223,6 +223,36 @@
             }
         }
 
+        /// Opens a server-sent events stream
+        ///
+        /// A `401` response to a request with a `Bearer` token refreshes the token once through the
+        /// configured ``AccessTokenRefresher`` and retries with the new token, as ``execute(request:)``
+        /// does. The method returns once success headers arrive.
+        /// - parameter request: The URL Request
+        /// - parameter validStatusCode: HTTP status codes considered valid for this request
+        /// - returns: The events of the response body
+        public func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
+            let (bytes, response) = try await session.serverSentEventBytes(for: request)
+            if (response as? HTTPURLResponse)?.statusCode == 401,
+               let failedAccessToken = bearerToken(from: request) {
+                let accessToken: String?
+                do {
+                    accessToken = try await refreshAccessToken(after: failedAccessToken)
+                } catch {
+                    bytes.task.cancel()
+                    throw error
+                }
+
+                if let accessToken {
+                    bytes.task.cancel()
+                    let retry = replacingBearerToken(in: request, with: accessToken)
+                    let (bytes, response) = try await session.serverSentEventBytes(for: retry)
+                    return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
+                }
+            }
+            return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
+        }
+
         /// Cancel all
         public func cancelAll() {
             session.getAllTasks { tasks in
