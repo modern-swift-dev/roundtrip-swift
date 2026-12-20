@@ -79,10 +79,14 @@ jobs:
         run: |
           if [ '${{ matrix.platform }}' = 'macOS' ]; then
             destination='platform=macOS'
+            options=()
           else
             destination="id=$SIMULATOR_ID"
+            # Parallel simulator clones overload the runner and starve the tests.
+            options=(-parallel-testing-enabled NO)
           fi
-          xcodebuild test -scheme RoundTrip-Package -destination "$destination" 2>&1 | mint run --no-install cpisciotta/xcbeautify -q
+          xcodebuild test -scheme RoundTrip-Package -destination "$destination" "${options[@]}" 2>&1 \
+            | mint run --no-install cpisciotta/xcbeautify -q
 
   checks:
     runs-on: xcode-27
