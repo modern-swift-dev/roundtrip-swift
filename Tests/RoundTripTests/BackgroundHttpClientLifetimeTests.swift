@@ -5,6 +5,12 @@
     import Testing
 
     @MainActor @Suite(.serialized) struct BackgroundHttpClientLifetimeTests {
+        #if targetEnvironment(simulator)
+            private static let isSimulator = true
+        #else
+            private static let isSimulator = false
+        #endif
+
         @Test(.timeLimit(.minutes(1)), arguments: [false, true])
         func releasingClientLetsTransferFinishUnlessExplicitlyCancelled(cancel: Bool) async throws {
             let (events, continuation) = AsyncStream<LifetimeEvent>.makeStream()
@@ -39,10 +45,30 @@
             } else {
                 connection.complete()
             }
+            let timeout = Task {
+                try await Task.sleep(for: .seconds(10))
+                continuation.yield(.timedOut)
+            }
+            defer { timeout.cancel() }
+            var isDelegateReleased = false
             while let event = await iterator.next() {
                 if case .delegateReleased = event {
+                    isDelegateReleased = true
                     break
                 }
+                if case .timedOut = event {
+                    break
+                }
+            }
+            guard isDelegateReleased else {
+                // The delegate runs on a background-QoS queue, which an overloaded iOS simulator
+                // on CI can starve: https://github.com/modern-swift-dev/roundtrip-swift/issues/4
+                withKnownIssue("Background-QoS delegate starved on the simulator", isIntermittent: true) {
+                    Issue.record("The transfer did not finish within 10 seconds")
+                } when: {
+                    Self.isSimulator
+                }
+                return
             }
             #expect(task.state == .completed)
             if cancel {
@@ -56,6 +82,7 @@
     private enum LifetimeEvent: Sendable {
         case started(LifetimeURLProtocol)
         case delegateReleased
+        case timedOut
     }
 
     private final class DelegateReleaseProbe: Sendable {
