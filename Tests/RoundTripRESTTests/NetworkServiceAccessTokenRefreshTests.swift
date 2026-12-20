@@ -100,10 +100,8 @@
 
         @Test func cancellingCoalescedWaiterThrowsCancellation() async throws {
             let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
-            let refresher = RefreshStubRefresher(
-                replacementToken: "replacement-token",
-                delay: .milliseconds(200)
-            )
+            let gate = RefreshGate()
+            let refresher = RefreshStubRefresher(replacementToken: "replacement-token", gate: gate)
             let service = makeService(requests: requests, refresher: refresher)
             let first = Task {
                 try await service.execute(request: request(token: "expired-token"))
@@ -114,13 +112,19 @@
             let waiter = Task {
                 try await service.execute(request: request(token: "expired-token"))
             }
-            try await Task.sleep(for: .milliseconds(30))
+            // The refresh stays open until the gate opens. Wait for the waiter's request to reach
+            // the server, then give its 401 time to arrive so the waiter joins the refresh.
+            while requests.authorizationHeaders.count(where: { $0 == "Bearer expired-token" }) < 2 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try await Task.sleep(for: .milliseconds(500))
 
             waiter.cancel()
 
             await #expect(throws: CancellationError.self) {
                 _ = try await waiter.value
             }
+            await gate.open()
             #expect(try await first.value.statusCode == 200)
             #expect(await refresher.failedTokens == ["expired-token"])
         }
@@ -269,12 +273,20 @@
         private(set) var failedTokens: [String] = []
         private let replacementToken: String?
         private let delay: Duration?
+        private let gate: RefreshGate?
         private let refreshURL: URL?
         private let shouldFail: Bool
 
-        init(replacementToken: String?, delay: Duration? = nil, refreshURL: URL? = nil, shouldFail: Bool = false) {
+        init(
+            replacementToken: String?,
+            delay: Duration? = nil,
+            gate: RefreshGate? = nil,
+            refreshURL: URL? = nil,
+            shouldFail: Bool = false
+        ) {
             self.replacementToken = replacementToken
             self.delay = delay
+            self.gate = gate
             self.refreshURL = refreshURL
             self.shouldFail = shouldFail
         }
@@ -287,6 +299,9 @@
             if let delay {
                 try await Task.sleep(for: delay)
             }
+            if let gate {
+                await gate.wait()
+            }
             if shouldFail {
                 throw URLError(.cannotConnectToHost)
             }
@@ -294,6 +309,25 @@
                 _ = try await execute(URLRequest(url: refreshURL))
             }
             return replacementToken
+        }
+    }
+
+    /// Holds a refresh open until the test opens it.
+    private actor RefreshGate {
+        private var isOpen = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            guard !isOpen else {
+                return
+            }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+
+        func open() {
+            isOpen = true
+            waiters.forEach { $0.resume() }
+            waiters.removeAll()
         }
     }
 
