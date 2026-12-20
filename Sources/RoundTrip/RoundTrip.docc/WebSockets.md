@@ -48,6 +48,8 @@ socket.close(code: .unsupportedData, reason: Data("binary frames are not support
 
 Cancelling the iterating task, or releasing the connection, closes it with `goingAway`. The client does not reconnect.
 
+The close frame the client sends is best effort. `URLSessionWebSocketTask` sometimes ends the connection without sending it, so the server sees the connection drop without a close code, usually reported as `1006`. How often depends on the system: rarely on a developer Mac, often on some CI machines. Servers should not depend on receiving the client's close code. Pass no reason, or a UTF-8 reason of 2 to 123 bytes: `URLSessionWebSocketTask` sends no close frame for a one-byte reason and a malformed one for a reason over 123 bytes.
+
 ## Pings and timeouts
 
 The client answers the server's pings with pongs by itself, even while no task iterates the connection. It never sends pings on its own. Call ``WebSocketConnection/ping()`` on your own schedule when the server expects the client to ping.
