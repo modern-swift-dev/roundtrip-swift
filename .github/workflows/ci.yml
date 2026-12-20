@@ -45,8 +45,10 @@ jobs:
           )"
           runtime_identifier="$(
             xcrun simctl list runtimes available --json |
-              jq -er --arg platform "$RUNTIME_PLATFORM" '
-                [.runtimes[] | select(.name | startswith($platform + " "))]
+              jq -er --arg platform "$RUNTIME_PLATFORM" --arg device_type "$device_type_identifier" '
+                [.runtimes[]
+                  | select(.name | startswith($platform + " "))
+                  | select(any(.supportedDeviceTypes[]?; .identifier == $device_type))]
                 | sort_by(.version | split(".") | map(tonumber))
                 | last
                 | .identifier
