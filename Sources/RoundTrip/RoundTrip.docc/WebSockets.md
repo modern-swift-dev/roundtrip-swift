@@ -24,13 +24,39 @@ Sending and receiving are independent, so one task can send while another iterat
 
 The method throws `ApiError.invalidStatusCode`, with an `ApiResponse` holding the response headers, when the server answers the handshake with a status other than `101`. Headers from the request are sent with the handshake.
 
-Iteration ends when either side closes the connection with a close frame. Read ``WebSocketConnection/closeCode`` and ``WebSocketConnection/closeReason`` to learn why. Iteration throws when the connection fails without one.
+## Closing
+
+Iteration ends when either side closes the connection with a close frame. Every message the server sends before its close frame arrives before iteration ends, even when the server closes right after sending. Iteration throws when the connection fails without a close frame.
+
+Once iteration ends, ``WebSocketConnection/closeCode`` and ``WebSocketConnection/closeReason`` hold the code and reason of the close frame, so you can tell a normal close from any other.
 
 ```swift
-socket.close(code: .normalClosure)
+for try await message in socket {
+    print(message)
+}
+if socket.closeCode != .normalClosure {
+    let reason = socket.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    print("Closed with \(String(describing: socket.closeCode?.rawValue)): \(reason)")
+}
 ```
 
-Cancelling the iterating task, or releasing the connection, closes it with `goingAway`. The client does not reconnect or send keep-alive pings. Call ``WebSocketConnection/ping()`` on your own schedule when the server expects them.
+``WebSocketConnection/close(code:reason:)`` sends the close frame with the code and reason you pass, for example `unsupportedData` (`1003`) or `invalidFramePayloadData` (`1007`).
+
+```swift
+socket.close(code: .unsupportedData, reason: Data("binary frames are not supported".utf8))
+```
+
+Cancelling the iterating task, or releasing the connection, closes it with `goingAway`. The client does not reconnect.
+
+## Pings and timeouts
+
+The client answers the server's pings with pongs by itself, even while no task iterates the connection. It never sends pings on its own. Call ``WebSocketConnection/ping()`` on your own schedule when the server expects the client to ping.
+
+The session's `timeoutIntervalForRequest` applies to the handshake only. An open connection never times out from inactivity, so it stays open while the server sends nothing or only pings.
+
+## Message size
+
+The client receives messages of up to 1 MiB, the default `maximumMessageSize` of `URLSessionWebSocketTask`. A larger incoming message makes iteration throw `POSIXError(.EMSGSIZE)` ("Message too long"), and the client closes the connection with `messageTooBig` (`1009`). ``WebSocketConnection/closeCode`` stays `nil`, because the server sent no close frame. The limit doesn't apply to messages the client sends.
 
 ## REST clients
 

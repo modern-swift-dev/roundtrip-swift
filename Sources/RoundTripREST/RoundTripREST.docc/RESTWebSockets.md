@@ -23,7 +23,16 @@ The handshake runs on the network service. ``NetworkService`` applies its server
 
 A handshake status other than `101` throws `ApiError.invalidStatusCode` with an `ApiResponse` that holds the response headers. Errors go to the client's error subject, as they do for `execute`.
 
-Once open, the connection behaves as RoundTrip's WebSockets article describes: iteration ends when either side sends a close frame, cancelling the iterating task closes the connection, and the client does not reconnect or send keep-alive pings.
+Once open, the connection behaves as RoundTrip's WebSockets article describes:
+
+- Every message the server sends before its close frame arrives, then iteration ends.
+- After iteration ends, `closeCode` and `closeReason` hold the close frame's code and reason.
+- `close(code:reason:)` sends the code and reason you pass.
+- Cancelling the iterating task closes the connection with `goingAway`.
+- The client answers server pings by itself and never pings on its own.
+- The session's `timeoutIntervalForRequest` applies to the handshake only, so an open connection never times out from inactivity.
+- Incoming messages over 1 MiB make iteration throw `POSIXError(.EMSGSIZE)` and close the connection with `messageTooBig`.
+- The client does not reconnect.
 
 ## Custom network services
 
