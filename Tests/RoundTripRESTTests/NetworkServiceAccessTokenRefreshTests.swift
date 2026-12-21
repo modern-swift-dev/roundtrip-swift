@@ -98,6 +98,41 @@
             #expect(await refresher.failedTokens == ["expired-token", "expired-token"])
         }
 
+        @Test func cancellingRequestThatStartedRefreshKeepsWaitersAlive() async throws {
+            let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
+            let gate = RefreshGate()
+            let refresher = RefreshStubRefresher(
+                replacementToken: "replacement-token",
+                delay: .milliseconds(1),
+                gate: gate,
+                refreshURL: refreshURL
+            )
+            let service = makeService(requests: requests, refresher: refresher)
+            let first = Task {
+                try await service.execute(request: request(token: "expired-token"))
+            }
+            while await refresher.failedTokens.isEmpty {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let waiter = Task {
+                try await service.execute(request: request(token: "expired-token"))
+            }
+            while requests.authorizationHeaders.count(where: { $0 == "Bearer expired-token" }) < 2 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            // Give the waiter's 401 time to arrive so it joins the refresh.
+            try await Task.sleep(for: .milliseconds(500))
+
+            first.cancel()
+
+            await #expect(throws: CancellationError.self) {
+                _ = try await first.value
+            }
+            await gate.open()
+            #expect(try await waiter.value.statusCode == 200)
+            #expect(await refresher.failedTokens == ["expired-token"])
+        }
+
         @Test func cancellingCoalescedWaiterThrowsCancellation() async throws {
             let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
             let gate = RefreshGate()

@@ -397,22 +397,23 @@ private actor AccessTokenRefreshCoordinator {
             refresher: ObjectIdentifier(refresher),
             failedAccessToken: failedAccessToken
         )
-        if waiters[key] != nil {
-            return try await waitForRefresh(key: key)
-        }
+        try Task.checkCancellation()
 
-        waiters[key] = [:]
-        do {
-            let accessToken = try await refresher.refreshAccessToken(
-                after: failedAccessToken,
-                execute: execute
-            )
-            finish(key: key, result: .success(accessToken))
-            return accessToken
-        } catch {
-            finish(key: key, result: .failure(error))
-            throw error
+        if waiters[key] == nil {
+            waiters[key] = [:]
+            // The refresh runs in its own task, so that cancelling the request that started it
+            // does not fail the other requests waiting for the same token.
+            Task {
+                let result: RefreshResult
+                do {
+                    result = try await .success(refresher.refreshAccessToken(after: failedAccessToken, execute: execute))
+                } catch {
+                    result = .failure(error)
+                }
+                finish(key: key, result: result)
+            }
         }
+        return try await waitForRefresh(key: key)
     }
 
     private func waitForRefresh(key: Key) async throws -> String? {
