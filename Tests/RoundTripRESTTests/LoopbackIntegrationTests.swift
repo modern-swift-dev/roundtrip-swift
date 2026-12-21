@@ -239,9 +239,11 @@
         }
 
         @Test func clientCloseSendsCodeAndReason() async throws {
-            let (closeFrames, closeContinuation) = AsyncStream<LoopbackConnection.Frame>.makeStream()
+            // The close frame the server receives, or `nil` when the connection ends without one.
+            let (closeFrames, closeContinuation) = AsyncStream<LoopbackConnection.Frame?>.makeStream()
             let server = try LoopbackServer.start { request, connection in
                 try connection.acceptWebSocket(request)
+                defer { closeContinuation.yield(nil) }
                 while let frame = try connection.readFrame() {
                     if frame.opcode == .close {
                         closeContinuation.yield(frame)
@@ -258,10 +260,20 @@
             let socket = try await client.webSocket(request: LoopbackRequestSpec(path: "/chat", scheme: "ws"))
             socket.close(code: .unsupportedData, reason: Data("binary".utf8))
 
-            for await frame in closeFrames {
+            var iterator = closeFrames.makeAsyncIterator()
+            let frame = await iterator.next() ?? nil
+            #if canImport(FoundationNetworking)
+                #expect(frame != nil)
+            #else
+                // `URLSessionWebSocketTask` sometimes ends the connection without sending the close
+                // frame, often on GitHub-hosted runners. RoundTrip's WebSockets article documents it.
+                withKnownIssue("URLSession ended the connection without sending the close frame", isIntermittent: true) {
+                    #expect(frame != nil)
+                }
+            #endif
+            if let frame {
                 #expect(frame.closeCode == UInt16(URLSessionWebSocketTask.CloseCode.unsupportedData.rawValue))
                 #expect(frame.payload.dropFirst(2) == Data("binary".utf8))
-                break
             }
         }
 
