@@ -23,13 +23,7 @@ public extension URLRequestBuilder {
     /// - throws: An error if the encoder cannot encode the body.
     func setBody(
         _ body: any Encodable,
-        encoder: JSONEncoder = {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.dataEncodingStrategy = .base64
-            return encoder
-        }()
+        encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
     ) throws -> Self {
         let data = try encoder.encode(body)
         self.body = data

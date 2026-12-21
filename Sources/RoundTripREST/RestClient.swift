@@ -62,8 +62,8 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
             service: any NetworkServiceProtocol,
             headerProvider: (any DefaultHttpHeaderProvider)?,
             errorSubject: PassthroughSubject<ApiError, Never>,
-            decoder: JSONDecoder = RoundTripRESTSupport.makeJSONDecoder(),
-            encoder: JSONEncoder = RoundTripRESTSupport.makeJSONEncoder()
+            decoder: JSONDecoder = RoundTripSupport.makeJSONDecoder(),
+            encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
         ) {
             self.baseURLProvider = baseURLProvider
             self.apiKeyProvider = apiKeyProvider
@@ -89,8 +89,8 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
             apiKeyProvider: any ApiKeyProvider,
             service: any NetworkServiceProtocol,
             headerProvider: (any DefaultHttpHeaderProvider)?,
-            decoder: JSONDecoder = RoundTripRESTSupport.makeJSONDecoder(),
-            encoder: JSONEncoder = RoundTripRESTSupport.makeJSONEncoder()
+            decoder: JSONDecoder = RoundTripSupport.makeJSONDecoder(),
+            encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
         ) {
             self.baseURLProvider = baseURLProvider
             self.apiKeyProvider = apiKeyProvider
@@ -321,24 +321,4 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         }
     }
 
-}
-
-@usableFromInline enum RoundTripRESTSupport {
-    @usableFromInline static func makeJSONEncoder() -> JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.dataEncodingStrategy = .base64
-        encoder.keyEncodingStrategy = .useDefaultKeys
-        return encoder
-    }
-
-    @usableFromInline static func makeJSONDecoder() -> JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.nonConformingFloatDecodingStrategy = .throw
-        decoder.dateDecodingStrategy = .iso8601
-        decoder.dataDecodingStrategy = .base64
-        decoder.keyDecodingStrategy = .useDefaultKeys
-        return decoder
-    }
 }

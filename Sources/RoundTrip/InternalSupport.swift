@@ -6,7 +6,7 @@ import Foundation
     import os
 #endif
 
-package enum RoundTripSupport {
+@usableFromInline package enum RoundTripSupport {
     #if canImport(os)
         private static let log = OSLog(subsystem: "RoundTrip", category: "HTTP")
         private static let logger = Logger(log)
@@ -21,7 +21,8 @@ package enum RoundTripSupport {
         }
     #endif
 
-    static func makeJSONEncoder() -> JSONEncoder {
+    /// The JSON encoder both modules use by default.
+    @usableFromInline package static func makeJSONEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         encoder.dateEncodingStrategy = .iso8601
@@ -30,7 +31,8 @@ package enum RoundTripSupport {
         return encoder
     }
 
-    static func makeJSONDecoder() -> JSONDecoder {
+    /// The JSON decoder both modules use by default.
+    @usableFromInline package static func makeJSONDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .throw
         decoder.dateDecodingStrategy = .iso8601
@@ -208,7 +210,7 @@ package enum RoundTripSupport {
         }
     #endif
 
-    static func fileSize(at url: URL) -> Int64? {
+    package static func fileSize(at url: URL) -> Int64? {
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             if let size = attributes[.size] as? NSNumber {

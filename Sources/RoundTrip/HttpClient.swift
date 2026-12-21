@@ -355,33 +355,6 @@ public final class HttpClient: Sendable {
     }
 }
 
-/// Access to the task reference is protected by the lock. Cancellation can race
-/// with URLSession task creation without exposing the mutable reference.
-private final class URLSessionTaskReference: @unchecked Sendable {
-    private let lock = NSLock()
-    private var task: URLSessionTask?
-    private var isCancelled = false
-
-    func store(_ task: URLSessionTask) {
-        lock.lock()
-        self.task = task
-        let shouldCancel = isCancelled
-        lock.unlock()
-
-        if shouldCancel {
-            task.cancel()
-        }
-    }
-
-    func cancel() {
-        lock.lock()
-        isCancelled = true
-        let task = task
-        lock.unlock()
-        task?.cancel()
-    }
-}
-
 /// Thread Safety: @unchecked Sendable because this delegate has no mutable state.
 /// It only logs errors and metrics from URLSession callbacks.
 public class HttpClientDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

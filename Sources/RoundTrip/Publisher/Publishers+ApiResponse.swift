@@ -24,13 +24,7 @@
         /// - returns: The publisher
         func tryDecode<T: Decodable>(
             _: T.Type,
-            decoder: JSONDecoder = {
-                let decoder = JSONDecoder()
-                decoder.nonConformingFloatDecodingStrategy = .throw
-                decoder.dateDecodingStrategy = .iso8601
-                decoder.dataDecodingStrategy = .base64
-                return decoder
-            }()
+            decoder: JSONDecoder = RoundTripSupport.makeJSONDecoder()
         ) -> AnyPublisher<T, ApiError> {
             tryMap {
                 guard let data = $0.data else {

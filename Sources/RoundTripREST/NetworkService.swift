@@ -3,10 +3,6 @@
 #endif
 import Dispatch
 import Foundation
-#if canImport(os)
-    import os
-#endif
-
 #if canImport(Security)
     import Security
 #endif
@@ -157,7 +153,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
                 }
 
                 taskReference.store(task)
-                if let progress, let size = fileSize(at: fileUrl) {
+                if let progress, let size = RoundTripSupport.fileSize(at: fileUrl) {
                     progress.totalUnitCount += size
                     progress.addChild(task.progress, withPendingUnitCount: size)
                 }
@@ -352,24 +348,6 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         return request
     }
-
-    private func fileSize(at url: URL) -> Int64? {
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            if let size = attributes[.size] as? NSNumber {
-                return size.int64Value
-            }
-            return attributes[.size] as? Int64
-        } catch {
-            #if canImport(os)
-                Logger(subsystem: "RoundTripREST", category: "NetworkService")
-                    .error("Unable to read upload size: \(RoundTripSupport.logSummary(of: error), privacy: .public)")
-            #else
-                FileHandle.standardError.write(Data("[RoundTripREST] Unable to read upload size: \(RoundTripSupport.logSummary(of: error))\n".utf8))
-            #endif
-            return nil
-        }
-    }
 }
 
 private extension ApiResponse {
@@ -440,33 +418,6 @@ private actor AccessTokenRefreshCoordinator {
         for continuation in completedWaiters.values {
             continuation.resume(with: result)
         }
-    }
-}
-
-/// Access to the task reference is protected by the lock. Cancellation can race
-/// with URLSession task creation without exposing the mutable reference.
-private final class URLSessionTaskReference: @unchecked Sendable {
-    private let lock = NSLock()
-    private var task: URLSessionTask?
-    private var isCancelled = false
-
-    func store(_ task: URLSessionTask) {
-        lock.lock()
-        self.task = task
-        let shouldCancel = isCancelled
-        lock.unlock()
-
-        if shouldCancel {
-            task.cancel()
-        }
-    }
-
-    func cancel() {
-        lock.lock()
-        isCancelled = true
-        let task = task
-        lock.unlock()
-        task?.cancel()
     }
 }
 

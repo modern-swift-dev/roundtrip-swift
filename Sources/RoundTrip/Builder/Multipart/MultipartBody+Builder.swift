@@ -40,13 +40,7 @@ public extension MultipartBody {
             name: String,
             fileName: String? = nil,
             encodable: some Encodable,
-            encoder: JSONEncoder = {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-                encoder.dateEncodingStrategy = .iso8601
-                encoder.dataEncodingStrategy = .base64
-                return encoder
-            }()
+            encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
         ) throws {
             self.name = name
             self.fileName = fileName
@@ -305,13 +299,7 @@ public extension MultipartBody {
         @discardableResult public func addJsonPart(
             _ name: String,
             data: some Encodable,
-            encoder: JSONEncoder = {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-                encoder.dateEncodingStrategy = .iso8601
-                encoder.dataEncodingStrategy = .base64
-                return encoder
-            }()
+            encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
         ) -> MultipartBody.Builder {
             guard !closed, firstError == nil, !name.isEmpty else {
                 return self
