@@ -40,20 +40,20 @@ let package = Package(
         .library(name: "RoundTrip", targets: ["RoundTrip"]),
         .library(name: "RoundTripREST", targets: ["RoundTripREST"])
     ],
+    // `from:` rather than `exact:`, so that apps that also depend on these packages resolve one version.
     dependencies: [
         .package(
             url: "https://github.com/swiftlang/swift-docc-plugin",
-            exact: "1.5.0"
+            from: "1.5.0"
         ),
         .package(
             url: "https://github.com/MobileNativeFoundation/Kronos.git",
-            exact: "4.3.1"
+            from: "4.3.1"
         ),
         .package(
             url: "https://github.com/WeTransfer/Mocker.git",
-            exact: "3.0.2"
+            from: "3.0.2"
         ),
-        // `from:` rather than `exact:`, so that apps that also depend on swift-nio resolve one version.
         .package(
             url: "https://github.com/apple/swift-nio.git",
             from: "2.87.0"
