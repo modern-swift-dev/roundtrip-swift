@@ -128,6 +128,10 @@ public extension Error {
                     return .unknown(error)
             }
         }
+
+        if self is CancellationError {
+            return .cancelled
+        }
         return .unknown(self)
     }
 

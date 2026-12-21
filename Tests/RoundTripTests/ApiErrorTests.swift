@@ -90,6 +90,13 @@
             }
         }
 
+        @Test func cancellationErrorMapsToCancelled() {
+            guard case .cancelled = CancellationError().asApiError else {
+                Issue.record("Expected cancelled")
+                return
+            }
+        }
+
         @Test func apiErrorReturnsSelf() {
             let apiError = ApiError.networkUnreachable
             let result = apiError.asApiError
