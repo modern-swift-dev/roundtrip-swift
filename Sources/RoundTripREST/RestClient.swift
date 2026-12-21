@@ -311,7 +311,7 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
                 body.cleanup()
             }
             var request = try createRequest(request)
-            request = try request.postMultipart(authorizations: nil, body: body)
+            request.multipartHeaders(for: body)
 
             let response = try await networkService.multiPartUpload(request: request, body: body, timeout: 3600, progress: progress)
 

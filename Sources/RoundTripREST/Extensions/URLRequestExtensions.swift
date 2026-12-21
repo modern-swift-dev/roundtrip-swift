@@ -216,19 +216,19 @@ public extension URLRequest {
         return self
     }
 
-    /// Set method to POST, set Accept header to application/json, add Authorization header if provided and set the Content-Type and Content-Length of a multipart body
+    /// Set method to POST, set Accept header to application/json, add Authorization header if provided and attach a multipart body
     ///
-    /// This does not attach the body. Send the request with an upload of the file at `body.url`,
-    /// as `HttpClient.multiPartUpload` and `RestClient.postMultipart` do.
+    /// The body stays usable after `MultipartBody.cleanup()`. For a large body, prefer
+    /// `HttpClient.multiPartUpload` or `RestClient.postMultipart`, which upload from the file.
     /// - Parameters:
     ///   - authorizations: Optional authorization value
-    ///   - body: MultipartBody the headers describe
+    ///   - body: MultipartBody to use
     ///   - isBearerToken: Whether the authorization value is a Bearer token
     /// - Returns: Self for chaining
-    /// - Throws: This method currently does not throw an error
+    /// - Throws: The error from reading the file of the body
     @discardableResult mutating func postMultipart(authorizations: String? = nil, body: MultipartBody, isBearerToken: Bool = false) throws -> Self {
-        post()
-        acceptJson()
+        // Mapped, so that the file is not copied into memory here.
+        let data = try Data(contentsOf: body.url, options: .mappedIfSafe)
         if let authorizations {
             if isBearerToken {
                 bearerTokenAuthorization(authorizations)
@@ -236,11 +236,16 @@ public extension URLRequest {
                 authorization(authorizations)
             }
         }
-        addHeader(body.contentType, name: "Content-Type")
-        if let size = body.size {
-            addHeader("\(size)", name: "Content-Length")
-        }
+        multipartHeaders(for: body)
+        httpBody = data
         return self
+    }
+
+    /// Set the method and headers of a multipart request whose body is uploaded from its file
+    internal mutating func multipartHeaders(for body: MultipartBody) {
+        post()
+        acceptJson()
+        self = body.apply(self)
     }
 
 }

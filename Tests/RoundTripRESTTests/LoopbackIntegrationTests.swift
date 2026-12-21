@@ -82,6 +82,36 @@
             #expect(result.value == Item(id: 1, name: "one"))
         }
 
+        @Test func postMultipartRequestCarriesItsBody() async throws {
+            let received = Mutex<[LoopbackRequest]>([])
+            let server = try LoopbackServer.start { request, connection in
+                received.withLock { $0.append(request) }
+                try connection.respond(status: 200)
+            }
+            defer { server.stop() }
+            let builder = try #require(try MultipartBody.Builder())
+            let body = try builder.addBinaryPart("file", fileName: "a.txt", data: Data("content".utf8)).build()
+            defer { body.cleanup() }
+            let expected = try Data(contentsOf: body.url)
+
+            var request = URLRequest(url: server.url("/upload"))
+            try request.postMultipart(authorizations: "token", body: body, isBearerToken: true)
+            // An upload from the file sends the body once, and removes the file.
+            let service = NetworkService(configuration: .ephemeral)
+            _ = try await service.multiPartUpload(request: request, body: body, progress: nil)
+            #expect(!FileManager.default.fileExists(atPath: body.url.path))
+            _ = try await service.execute(request: request)
+
+            let requests = received.withLock { $0 }
+            #expect(requests.count == 2)
+            for request in requests {
+                #expect(request.method == "POST")
+                #expect(request.header("Content-Type") == body.contentType)
+                #expect(request.header("Authorization") == "Bearer token")
+                #expect(request.body == expected)
+            }
+        }
+
         // MARK: Server-sent events
 
         @Test func streamsServerSentEvents() async throws {
