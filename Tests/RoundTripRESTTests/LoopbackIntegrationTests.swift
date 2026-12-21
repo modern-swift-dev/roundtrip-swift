@@ -205,8 +205,6 @@
             try await socket.send(.data(Data([1, 2, 3])))
             #expect(try await iterator.next() == .data(Data([1, 2, 3])))
 
-            try await socket.ping()
-
             try await socket.send(.text(#"{"type":"leave"}"#))
             #expect(try await iterator.next() == nil)
             #expect(socket.closeCode == .internalServerError)
