@@ -13,7 +13,7 @@ Getting started
 dependencies: [
     .package(
         url: "https://github.com/modern-swift-dev/roundtrip-swift.git",
-        from: "1.0.0"
+        from: "2.0.0"
     )
 ]
 ```
