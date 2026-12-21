@@ -160,6 +160,8 @@
     public extension WSSClient {
 
         /// Connect the websocket
+        ///
+        /// A client connects once. Create another client to connect again after a disconnection.
         func connect() {
             guard !state.isConnected, listenTask == nil else {
                 return
@@ -204,9 +206,17 @@
                 } catch where Task.isCancelled {
                     return
                 } catch {
-                    self?.event.send(.failure(error))
+                    self?.connectionFailed(error)
                 }
             }
+        }
+
+        /// Records a connection that failed. `URLSession` calls `didCloseWith` only for a connection
+        /// that ends with a close frame, so a lost connection ends here.
+        private func connectionFailed(_ error: any Error) {
+            state = .disconnected(task.closeCode == .invalid ? .abnormalClosure : task.closeCode)
+            stopKeepAlive()
+            event.send(.failure(error))
         }
 
         private func handle(_ message: URLSessionWebSocketTask.Message) {
@@ -289,9 +299,13 @@
             didOpenWithProtocol _: String?
         ) {
             Task { @MainActor [weak self] in
-                self?.state = .connected
-                self?.event.send(.connected)
-                self?.configureKeepAliveTimer()
+                // The connection can fail before this runs on the main actor.
+                guard let self, task.state != .completed else {
+                    return
+                }
+                state = .connected
+                event.send(.connected)
+                configureKeepAliveTimer()
             }
         }
 

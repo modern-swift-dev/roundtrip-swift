@@ -4,6 +4,7 @@
     #if canImport(FoundationNetworking)
         import FoundationNetworking
     #endif
+    import LoopbackTestSupport
     @testable import RoundTrip
     import Testing
 
@@ -58,6 +59,54 @@
             #expect(isDisconnectedWithGoingAway)
             #expect(events == ["connected", "disconnected:goingAway"])
         }
+
+        #if !os(watchOS)
+            @Test(.timeLimit(.minutes(1))) func lostConnectionDisconnectsAndStopsKeepAlive() async throws {
+                let server = try LoopbackServer.start { request, connection in
+                    try connection.acceptWebSocket(request)
+                    // Drop the connection without a close frame once the client is connected.
+                    _ = try connection.readFrame()
+                }
+                defer { server.stop() }
+                let session = URLSession(configuration: .ephemeral)
+                defer { session.invalidateAndCancel() }
+                let client = WSSClient(
+                    task: session.webSocketTask(with: server.url("/", scheme: "ws")),
+                    keepAlive: .init(enabled: true, delay: 0.05)
+                )
+                let (failures, continuation) = AsyncStream<Void>.makeStream()
+                var pingCount = 0
+                let cancellable = client.event.sink { event in
+                    switch event {
+                        case .connected:
+                            client.send(text: "drop")
+                        case .failure:
+                            continuation.yield()
+                        case .pingFailed,
+                             .pingSent:
+                            pingCount += 1
+                        default:
+                            break
+                    }
+                }
+                defer { cancellable.cancel() }
+
+                client.connect()
+                for await _ in failures {
+                    break
+                }
+
+                guard case .disconnected(.abnormalClosure) = client.state else {
+                    Issue.record("Expected an abnormal closure, got \(client.state)")
+                    return
+                }
+                // Let the pings sent before the failure complete, then expect no other.
+                try await Task.sleep(for: .milliseconds(100))
+                pingCount = 0
+                try await Task.sleep(for: .milliseconds(300))
+                #expect(pingCount == 0)
+            }
+        #endif
 
         @Test func disconnectedClientIgnoresOutboundActions() throws {
             let (session, task) = try makeWebSocketTask()

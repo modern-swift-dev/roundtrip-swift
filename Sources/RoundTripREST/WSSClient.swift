@@ -165,6 +165,8 @@
         }
 
         /// Connects the websocket.
+        ///
+        /// A client connects once. Create another client to connect again after a disconnection.
         public func connect() {
             guard !state.isConnected else {
                 return
@@ -203,7 +205,7 @@
                         break
                     } catch {
                         Self.log(error)
-                        self?.event.send(.failure(error))
+                        self?.connectionFailed(error)
                         break
                     }
                 }
@@ -211,6 +213,14 @@
             listenCancellable = AnyCancellable {
                 listeningTask.cancel()
             }
+        }
+
+        /// Records a connection that failed. `URLSession` calls `didCloseWith` only for a connection
+        /// that ends with a close frame, so a lost connection ends here.
+        private func connectionFailed(_ error: any Error) {
+            state = .disconnected(task.closeCode == .invalid ? .abnormalClosure : task.closeCode)
+            stopKeepAlive()
+            event.send(.failure(error))
         }
 
         private func handle(_ message: URLSessionWebSocketTask.Message) {
@@ -298,7 +308,8 @@
             didOpenWithProtocol _: String?
         ) {
             Task { @MainActor [weak self] in
-                guard let self else {
+                // The connection can fail before this runs on the main actor.
+                guard let self, task.state != .completed else {
                     return
                 }
                 state = .connected
