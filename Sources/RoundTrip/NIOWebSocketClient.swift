@@ -61,21 +61,22 @@
 
         /// Sends a ping.
         /// - parameter completion: Called with `nil` when the pong arrives, or with the error that
-        ///   ends the connection first. Pongs answer pings in order.
+        ///   ends the connection first.
         func ping(_ completion: @escaping PongHandler) {
-            let isOpen = inbox.state.withLock { state in
+            let id: UInt64? = inbox.state.withLock { state in
                 guard state.isOpen else {
-                    return false
+                    return nil
                 }
-                state.pings.append(completion)
-                return true
+                state.lastPingID += 1
+                state.pings.append((state.lastPingID, completion))
+                return state.lastPingID
             }
-            guard isOpen else {
+            guard let id else {
                 completion(POSIXError(.ENOTCONN))
                 return
             }
             // A failed write closes the channel, which fails the pending pings.
-            channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .ping, maskKey: .random(), data: ByteBuffer()), promise: nil)
+            channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .ping, maskKey: .random(), data: ByteBuffer(integer: id)), promise: nil)
         }
 
         /// Sends a close frame, ends iteration, and closes the connection once the server answers.
@@ -388,7 +389,8 @@
         struct State {
             var messages: [WebSocketConnection.Message] = []
             var receiver: CheckedContinuation<WebSocketConnection.Message?, any Error>?
-            var pings: [PongHandler] = []
+            var lastPingID: UInt64 = 0
+            var pings: [(id: UInt64, handler: PongHandler)] = []
 
             /// How the connection ended, once a close frame arrived or the connection failed.
             var ending: Result<Void, any Error>?
@@ -405,7 +407,7 @@
                     receiver = nil
                     pings = []
                 }
-                return (receiver, pings)
+                return (receiver, pings.map(\.handler))
             }
         }
 
@@ -450,11 +452,19 @@
             receiver?.resume(returning: message)
         }
 
-        func receivePong() {
-            let ping = state.withLock { state in
-                state.pings.isEmpty ? nil : state.pings.removeFirst()
+        /// Completes the ping a pong answers, and the earlier ones: a server may answer only the
+        /// latest ping it received. Any other pong is unsolicited and ignored.
+        func receivePong(id: UInt64?) {
+            let answered: [PongHandler] = state.withLock { state in
+                guard let id, let index = state.pings.firstIndex(where: { $0.id == id }) else {
+                    return []
+                }
+                defer { state.pings.removeSubrange(...index) }
+                return state.pings[...index].map(\.handler)
             }
-            ping?(nil)
+            for handler in answered {
+                handler(nil)
+            }
         }
 
         /// Records the server's close frame.
@@ -540,7 +550,8 @@
                     let pong = WebSocketFrame(fin: true, opcode: .pong, maskKey: .random(), data: frame.unmaskedData)
                     context.writeAndFlush(wrapOutboundOut(pong), promise: nil)
                 case .pong:
-                    inbox.receivePong()
+                    var payload = frame.unmaskedData
+                    inbox.receivePong(id: payload.readInteger())
                 case .connectionClose:
                     receiveClose(frame, context: context)
                 default:

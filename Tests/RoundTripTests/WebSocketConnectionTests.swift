@@ -81,6 +81,29 @@
             }
         }
 
+        #if os(Linux)
+            /// `URLSessionWebSocketTask` matches pongs itself on Apple platforms.
+            @Test func pingSucceedsAfterAnEarlierPingWasNotAnswered() async throws {
+                let server = try LoopbackServer.start { request, connection in
+                    try connection.acceptWebSocket(request)
+                    _ = try connection.readFrame(answersPings: false)
+                    // An unsolicited pong answers no ping.
+                    try connection.writeFrame(.pong, payload: Data("unsolicited".utf8))
+                    while try connection.readFrame() != nil {}
+                }
+                defer { server.stop() }
+                let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+                defer { socket.close() }
+
+                await #expect(throws: URLError.self) {
+                    try await socket.ping(timeout: .milliseconds(200))
+                }
+                for _ in 0 ..< 3 {
+                    try await socket.ping(timeout: .seconds(5))
+                }
+            }
+        #endif
+
         @Test func cancellingPingThrowsCancellationError() async throws {
             let server = try await WebSocketTestServer.start(.unresponsive)
             defer { server.stop() }

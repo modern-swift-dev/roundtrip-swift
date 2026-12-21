@@ -303,8 +303,9 @@
             try write(response)
         }
 
-        /// Reads the next frame, answering pings. Returns `nil` when the connection closes.
-        package func readFrame() throws -> Frame? {
+        /// Reads the next frame. Returns `nil` when the connection closes.
+        /// - parameter answersPings: Whether to answer pings instead of returning them
+        package func readFrame(answersPings: Bool = true) throws -> Frame? {
             while true {
                 guard let header = try? read(count: 2) else {
                     return nil
@@ -327,7 +328,7 @@
                 guard let opcode = Opcode(rawValue: opcodeValue) else {
                     continue
                 }
-                if opcode == .ping {
+                if opcode == .ping, answersPings {
                     try writeFrame(.pong, payload: payload)
                     continue
                 }
