@@ -220,6 +220,66 @@
             #expect(received)
         }
 
+        @Test func forwardsDecodingFailuresToSubjectOnce() async throws {
+            let service = RESTStubNetworkService()
+            let invalid = Data(#"{"invalid":true}"#.utf8)
+            service.executeResponse = ApiResponse(status: 200, data: invalid)
+            service.uploadResponse = ApiResponse(status: 201, data: invalid)
+            service.multipartResponse = ApiResponse(status: 201, data: invalid)
+            let subject = PassthroughSubject<ApiError, Never>()
+            var decodingFailures = 0
+            let cancellable = subject.sink { error in
+                if case .responseDecodingFailed = error {
+                    decodingFailures += 1
+                }
+            }
+            defer { cancellable.cancel() }
+            let restClient = client(service: service, errorSubject: subject)
+            let builder = try #require(try MultipartBody.Builder())
+            let body = try builder.build()
+            defer { body.cleanup() }
+
+            await #expect(throws: ApiError.self) {
+                let _: ApiOperationResult<RESTResponse> = try await restClient.execute(request: RESTRequest(path: "users"))
+            }
+            #expect(decodingFailures == 1)
+            await #expect(throws: ApiError.self) {
+                let _: ApiOperationResult<RESTResponse> = try await restClient.upload(request: RESTRequest(path: "upload"), fileUrl: body.url)
+            }
+            #expect(decodingFailures == 2)
+            await #expect(throws: ApiError.self) {
+                let _: ApiOperationResult<RESTResponse> = try await restClient.postMultipart(request: RESTMultipartRequest(body: body, error: nil))
+            }
+            #expect(decodingFailures == 3)
+        }
+
+        @Test func forwardsUploadTransportFailuresToSubject() async throws {
+            let subject = PassthroughSubject<ApiError, Never>()
+            var received: [ApiError] = []
+            let cancellable = subject.sink { received.append($0) }
+            defer { cancellable.cancel() }
+            let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("roundtrip-failed-upload-\(UUID()).txt")
+            try Data("upload".utf8).write(to: fileURL)
+            defer { try? FileManager.default.removeItem(at: fileURL) }
+            // Nothing listens on this port.
+            let restClient = client(
+                baseURL: URL(string: "http://127.0.0.1:1"),
+                service: NetworkService(configuration: .ephemeral),
+                errorSubject: subject
+            )
+
+            await #expect(throws: ApiError.self) {
+                let _: ApiOperationResult<RESTResponse> = try await restClient.upload(
+                    request: RESTRequest(path: "upload", method: "POST"),
+                    fileUrl: fileURL
+                )
+            }
+            guard case .networkUnreachable? = received.first, received.count == 1 else {
+                Issue.record("Expected one networkUnreachable error, got \(received)")
+                return
+            }
+        }
+
         @Test func cleansMultipartBodyWhenRequestConstructionFails() async throws {
             let builder = try #require(try MultipartBody.Builder())
             builder.addPart(name: "field", part: .init(name: "field", text: "value"))

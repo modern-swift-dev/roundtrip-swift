@@ -149,7 +149,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
 
                 let task = session.uploadTask(with: uploadRequest, fromFile: fileUrl) { data, response, error in
                     if let error {
-                        continuation.resume(throwing: error)
+                        continuation.resume(throwing: error.asApiError)
                         return
                     }
 

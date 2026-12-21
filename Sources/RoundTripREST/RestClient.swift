@@ -148,21 +148,12 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         request: some URLRequestConvertible,
         validStatusCode: [Int] = [200]
     ) async throws -> ApiOperationResult<ResponseType> {
-        let response = try await execute(
-            request: request,
-            validStatusCode: validStatusCode
+        try await decode(
+            execute(
+                request: request,
+                validStatusCode: validStatusCode
+            )
         )
-
-        guard let data = response.data else {
-            throw ApiError.emptyResponseBody
-        }
-
-        do {
-            let json = try decoder.decode(ResponseType.self, from: data)
-            return ApiOperationResult(response: response, value: json)
-        } catch {
-            throw ApiError.responseDecodingFailed(data, error)
-        }
     }
 
     /// Execute a request
@@ -241,6 +232,23 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         #endif
     }
 
+    /// Decodes a response body, sending a failure to the error subject.
+    private func decode<ResponseType: Decodable>(_ response: ApiResponse) throws -> ApiOperationResult<ResponseType> {
+        do {
+            guard let data = response.data else {
+                throw ApiError.emptyResponseBody
+            }
+            do {
+                return try ApiOperationResult(response: response, value: decoder.decode(ResponseType.self, from: data))
+            } catch {
+                throw ApiError.responseDecodingFailed(data, error)
+            }
+        } catch {
+            publish(error)
+            throw error
+        }
+    }
+
     /// Validate Response
     private func validateResponse(response: ApiResponse, validStatusCode: [Int]) throws {
         try response.checkForStatusCodeValidity(validStatusCode: validStatusCode)
@@ -253,26 +261,16 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         progress: Progress? = nil,
         validStatusCode: [Int] = [200, 201]
     ) async throws -> ApiOperationResult<ResponseType> {
+        let response: ApiResponse
         do {
             let request = try createRequest(request)
-            let response = try await networkService.upload(request: request, fileUrl: fileUrl, timeout: 3600, progress: progress)
-
+            response = try await networkService.upload(request: request, fileUrl: fileUrl, timeout: 3600, progress: progress)
             try validateResponse(response: response, validStatusCode: validStatusCode)
-
-            guard let data = response.data else {
-                throw ApiError.emptyResponseBody
-            }
-
-            do {
-                let json = try decoder.decode(ResponseType.self, from: data)
-                return ApiOperationResult(response: response, value: json)
-            } catch {
-                throw ApiError.responseDecodingFailed(data, error)
-            }
         } catch {
             publish(error)
             throw error
         }
+        return try decode(response)
     }
 
     /// Post a multipart request
@@ -281,25 +279,13 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         progress: Progress? = nil,
         validStatusCode: [Int] = [200, 201]
     ) async throws -> ApiOperationResult<ResponseType> {
-        let response = try await postMultipart(
-            request: request,
-            progress: progress,
-            validStatusCode: validStatusCode
+        try await decode(
+            postMultipart(
+                request: request,
+                progress: progress,
+                validStatusCode: validStatusCode
+            )
         )
-
-        guard let data = response.data else {
-            throw ApiError.emptyResponseBody
-        }
-
-        do {
-            let json = try decoder.decode(ResponseType.self, from: data)
-            return ApiOperationResult(response: response, value: json)
-        } catch {
-            if let error = error as? ApiError {
-                throw error
-            }
-            throw ApiError.responseDecodingFailed(data, error)
-        }
     }
 
     /// Post a multipart request
