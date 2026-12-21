@@ -101,8 +101,37 @@ import Testing
 
     @Test func doubleFormEncodable() {
         let value = 3.14159265359
-        let result = value.formEncodableValue()
-        #expect(result.hasPrefix("3.14"))
+        #expect(value.formEncodableValue() == "3.14159265359")
+    }
+
+    @Test(arguments: [
+        (45.5088879, "45.5088879"),
+        (0.000_000_12, "0.00000012"),
+        (0.000_123_4, "0.0001234"),
+        (1_234_567.891, "1234567.891"),
+        (1e16, "10000000000000000"),
+        (1.25e20, "125000000000000000000"),
+        (0.1 + 0.2, "0.30000000000000004"),
+        (-1.5e-7, "-0.00000015"),
+        (0, "0"),
+        (Double.infinity, "Infinity"),
+        (-Double.infinity, "-Infinity"),
+        (Double.nan, "NaN")
+    ]) func doubleKeepsPrecisionWithoutExponentOrGrouping(value: Double, expected: String) {
+        #expect(value.formEncodableValue() == expected)
+    }
+
+    @Test(arguments: [
+        Double.greatestFiniteMagnitude, .leastNonzeroMagnitude, .leastNormalMagnitude, .pi, -1 / 3, 9_007_199_254_740_992, 123_456.789e15
+    ]) func doubleReadsBackAsTheSameValue(value: Double) {
+        let encoded = value.formEncodableValue()
+        #expect(Double(encoded) == value)
+        #expect(!encoded.contains("e"))
+    }
+
+    @Test func floatKeepsItsOwnPrecision() {
+        #expect(Float(45.5088879).formEncodableValue() == "45.50889")
+        #expect(Float(1.2e-7).formEncodableValue() == "0.00000012")
     }
 
     @Test func doubleNegativeFormEncodable() {

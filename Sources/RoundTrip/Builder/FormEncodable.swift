@@ -76,33 +76,47 @@ extension UInt64: FormEncodable {
 }
 
 // MARK: - Double / Floats
-extension NumberFormatter {
-    static let httpFormEncoded: NumberFormatter = {
-        let format = NumberFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.numberStyle = .decimal
-        format.decimalSeparator = "."
-        format.minimumIntegerDigits = 1
-        format.minimumFractionDigits = 0
-        return format
-    }()
+private extension BinaryFloatingPoint where Self: LosslessStringConvertible {
+
+    /// The shortest decimal that reads back as the same value, without an exponent.
+    var decimalDescription: String {
+        guard !isNaN else {
+            return "NaN"
+        }
+        guard isFinite else {
+            return self < 0 ? "-Infinity" : "Infinity"
+        }
+
+        // `description` is exact, but uses an exponent for very large and very small values.
+        let parts = magnitude.description.split(separator: "e")
+        let mantissa = parts[0].split(separator: ".")
+        let exponent = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+        var integer = String(mantissa[0])
+        var fraction = mantissa.count > 1 && mantissa[1] != "0" ? String(mantissa[1]) : ""
+
+        if exponent > 0 {
+            fraction = fraction.padding(toLength: max(exponent, fraction.count), withPad: "0", startingAt: 0)
+            integer += fraction.prefix(exponent)
+            fraction = String(fraction.dropFirst(exponent))
+        } else if exponent < 0 {
+            fraction = String(repeating: "0", count: -exponent - 1) + integer + fraction
+            integer = "0"
+        }
+
+        let sign = sign == .minus ? "-" : ""
+        return fraction.isEmpty ? "\(sign)\(integer)" : "\(sign)\(integer).\(fraction)"
+    }
 }
 
 extension Float: FormEncodable {
     public func formEncodableValue() -> String {
-        guard let value = NumberFormatter.httpFormEncoded.string(from: NSNumber(value: self)) else {
-            return "NaN"
-        }
-        return value
+        decimalDescription
     }
 }
 
 extension Double: FormEncodable {
     public func formEncodableValue() -> String {
-        guard let value = NumberFormatter.httpFormEncoded.string(from: NSNumber(value: self)) else {
-            return "NaN"
-        }
-        return value
+        decimalDescription
     }
 }
 
