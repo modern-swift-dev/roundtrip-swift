@@ -20,7 +20,7 @@ Use ``URLRequestBuilder`` to construct a request, then pass it to ``HttpClient``
 - <doc:Multipart>
 - <doc:Downloads>
 - <doc:WebSockets>
-- <doc:ServerSentEvents>
+- <doc:ServerSentEventsGuide>
 
 ### Errors and execution
 

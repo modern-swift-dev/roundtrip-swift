@@ -53,6 +53,8 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     #if canImport(Security)
         /// Initializer
         /// - parameter configuration: The URL Configuration, defaults to `.default`
+        /// - parameter serverTrustPolicy: How the session validates the server's certificate
+        /// - parameter accessTokenRefresher: Provides a new access token when the server answers `401`
         public init(
             configuration: URLSessionConfiguration = .default,
             serverTrustPolicy: ServerTrustPolicy = .systemDefault,
@@ -72,6 +74,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         /// Without the Security framework the session always uses the platform's standard
         /// certificate validation, so there is no server trust policy.
         /// - parameter configuration: The URL Configuration, defaults to `.default`
+        /// - parameter accessTokenRefresher: Provides a new access token when the server answers `401`
         public init(
             configuration: URLSessionConfiguration = .default,
             accessTokenRefresher: (any AccessTokenRefresher)? = nil
