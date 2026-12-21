@@ -57,11 +57,13 @@
                     }
                 }
 
-                let progress = Progress(totalUnitCount: 0)
+                let progress = Progress(totalUnitCount: 1)
                 let client = HttpClient(configuration: createMockedConfiguration())
                 let response = try await client.download(request: url, to: tempDestination, progress: progress)
 
                 #expect(response.statusCode == 200)
+                #expect(progress.completedUnitCount == 1)
+                #expect(progress.isFinished)
             }
 
             // MARK: - Download Publisher Tests

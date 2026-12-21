@@ -152,7 +152,7 @@ public final class HttpClient: Sendable {
     /// Execute download task asynchronously
     /// - parameter request: The Request
     /// - parameter destination: The destination file URL
-    /// - parameter progress: The parent progress object for the transfer
+    /// - parameter progress: The parent progress object for the transfer, which counts as one unit
     /// - returns: The api response
     /// - throws: An error if request construction, transfer, validation, or file movement fails.
     public func download(request: any URLRequestConvertible, to destination: URL, progress: Progress? = nil) async throws -> ApiResponse {
@@ -195,7 +195,7 @@ public final class HttpClient: Sendable {
                     }
                 })
                 taskReference.store(task)
-                progress?.addChild(task.progress, withPendingUnitCount: NSURLSessionTransferSizeUnknown)
+                progress?.addChild(task.progress, withPendingUnitCount: 1)
                 task.resume()
             }
         } onCancel: {
