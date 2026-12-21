@@ -59,22 +59,23 @@
             }
         }
 
-        func ping() async throws {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let isOpen = inbox.state.withLock { state in
-                    guard state.isOpen else {
-                        return false
-                    }
-                    state.pings.append(continuation)
-                    return true
+        /// Sends a ping.
+        /// - parameter completion: Called with `nil` when the pong arrives, or with the error that
+        ///   ends the connection first. Pongs answer pings in order.
+        func ping(_ completion: @escaping PongHandler) {
+            let isOpen = inbox.state.withLock { state in
+                guard state.isOpen else {
+                    return false
                 }
-                guard isOpen else {
-                    continuation.resume(throwing: POSIXError(.ENOTCONN))
-                    return
-                }
-                // A failed write closes the channel, which fails the pending pings.
-                channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .ping, maskKey: .random(), data: ByteBuffer()), promise: nil)
+                state.pings.append(completion)
+                return true
             }
+            guard isOpen else {
+                completion(POSIXError(.ENOTCONN))
+                return
+            }
+            // A failed write closes the channel, which fails the pending pings.
+            channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .ping, maskKey: .random(), data: ByteBuffer()), promise: nil)
         }
 
         /// Sends a close frame, ends iteration, and closes the connection once the server answers.
@@ -379,12 +380,15 @@
 
     // MARK: - Connection state
 
+    /// Called once with `nil` when a pong arrives, or with the error that ends the connection.
+    typealias PongHandler = @Sendable ((any Error)?) -> Void
+
     /// The state the frame handler shares with the tasks that use the connection.
     private final class Inbox: Sendable {
         struct State {
             var messages: [WebSocketConnection.Message] = []
             var receiver: CheckedContinuation<WebSocketConnection.Message?, any Error>?
-            var pings: [CheckedContinuation<Void, any Error>] = []
+            var pings: [PongHandler] = []
 
             /// How the connection ended, once a close frame arrived or the connection failed.
             var ending: Result<Void, any Error>?
@@ -396,7 +400,7 @@
                 ending == nil && !isClosedLocally
             }
 
-            mutating func takeWaiters() -> (CheckedContinuation<WebSocketConnection.Message?, any Error>?, [CheckedContinuation<Void, any Error>]) {
+            mutating func takeWaiters() -> (CheckedContinuation<WebSocketConnection.Message?, any Error>?, [PongHandler]) {
                 defer {
                     receiver = nil
                     pings = []
@@ -450,7 +454,7 @@
             let ping = state.withLock { state in
                 state.pings.isEmpty ? nil : state.pings.removeFirst()
             }
-            ping?.resume()
+            ping?(nil)
         }
 
         /// Records the server's close frame.
@@ -470,7 +474,7 @@
             }
             receiver?.resume(returning: nil)
             for ping in pings {
-                ping.resume(throwing: POSIXError(.ENOTCONN))
+                ping(POSIXError(.ENOTCONN))
             }
             return !isAnswer
         }
@@ -480,7 +484,7 @@
         func closeLocally(code: URLSessionWebSocketTask.CloseCode, reason: Data?) -> Bool? {
             let (sendsFrame, receiver, pings) = state.withLock { state in
                 guard !state.isClosedLocally else {
-                    return (nil as Bool?, nil as CheckedContinuation<WebSocketConnection.Message?, any Error>?, [CheckedContinuation<Void, any Error>]())
+                    return (nil as Bool?, nil as CheckedContinuation<WebSocketConnection.Message?, any Error>?, [PongHandler]())
                 }
                 state.isClosedLocally = true
                 let sendsFrame = state.ending == nil
@@ -493,7 +497,7 @@
             }
             receiver?.resume(returning: nil)
             for ping in pings {
-                ping.resume(throwing: POSIXError(.ENOTCONN))
+                ping(POSIXError(.ENOTCONN))
             }
             return sendsFrame
         }
@@ -507,7 +511,7 @@
             }
             receiver?.resume(throwing: error)
             for ping in pings {
-                ping.resume(throwing: error)
+                ping(error)
             }
         }
     }

@@ -91,21 +91,31 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
     }
 
     /// Sends a ping and waits for the server's pong.
-    /// - throws: The transport error, including when the connection is closed.
-    public func ping() async throws {
-        #if os(Linux)
-            try await client.ping()
-        #else
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                task.sendPing { error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else {
-                        continuation.resume()
-                    }
-                }
+    ///
+    /// A timeout or cancellation leaves the connection open.
+    ///
+    /// - parameter timeout: How long to wait for the pong. The default is 10 seconds.
+    /// - throws: `URLError.timedOut` when no pong arrives in time, `CancellationError` when the
+    ///   calling task is cancelled, or the transport error, including when the connection is closed.
+    public func ping(timeout: Duration = .seconds(10)) async throws {
+        let pong = PongWait()
+        let timer = Task {
+            try await Task.sleep(for: timeout)
+            pong.finish(.failure(URLError(.timedOut)))
+        }
+        defer { timer.cancel() }
+
+        try await withTaskCancellationHandler {
+            try await pong.wait { completion in
+                #if os(Linux)
+                    client.ping(completion)
+                #else
+                    task.sendPing(pongReceiveHandler: completion)
+                #endif
             }
-        #endif
+        } onCancel: {
+            pong.finish(.failure(CancellationError()))
+        }
     }
 
     /// Closes the connection. Iteration then ends.
@@ -181,6 +191,57 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
             closeCode != nil || isClosedLocally.withLock { $0 }
         }
     #endif
+}
+
+/// Waits for the first of a pong, a timeout and cancellation.
+///
+/// `URLSessionWebSocketTask` may never call its pong handler, so the wait ends without it.
+private final class PongWait: Sendable {
+    private enum State {
+        case idle
+        case waiting(CheckedContinuation<Void, any Error>)
+        case finished(Result<Void, any Error>)
+    }
+
+    private let state = Mutex(State.idle)
+
+    /// Sends the ping unless the wait already finished, then waits.
+    /// - parameter send: Sends the ping, and calls its argument with the pong's outcome.
+    func wait(sending send: (@escaping @Sendable ((any Error)?) -> Void) -> Void) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            let result: Result<Void, any Error>? = state.withLock { state in
+                if case let .finished(result) = state {
+                    return result
+                }
+                state = .waiting(continuation)
+                return nil
+            }
+            if let result {
+                continuation.resume(with: result)
+                return
+            }
+            send { error in
+                self.finish(error.map { .failure($0) } ?? .success(()))
+            }
+        }
+    }
+
+    /// Ends the wait, unless it already ended.
+    func finish(_ result: Result<Void, any Error>) {
+        let continuation = state.withLock { state -> CheckedContinuation<Void, any Error>? in
+            switch state {
+                case .idle:
+                    state = .finished(result)
+                    return nil
+                case let .waiting(continuation):
+                    state = .finished(result)
+                    return continuation
+                case .finished:
+                    return nil
+            }
+        }
+        continuation?.resume(with: result)
+    }
 }
 
 public extension HttpClient {

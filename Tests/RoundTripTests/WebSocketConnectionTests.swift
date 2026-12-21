@@ -68,6 +68,35 @@
             try await socket.ping()
         }
 
+        @Test func pingWithoutPongTimesOut() async throws {
+            let server = try await WebSocketTestServer.start(.unresponsive)
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url)
+            defer { socket.close() }
+
+            await #expect {
+                try await socket.ping(timeout: .milliseconds(200))
+            } throws: { error in
+                (error as? URLError)?.code == .timedOut
+            }
+        }
+
+        @Test func cancellingPingThrowsCancellationError() async throws {
+            let server = try await WebSocketTestServer.start(.unresponsive)
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url)
+            defer { socket.close() }
+
+            let pinging = Task {
+                try await socket.ping(timeout: .seconds(30))
+            }
+            pinging.cancel()
+
+            await #expect(throws: CancellationError.self) {
+                try await pinging.value
+            }
+        }
+
         @Test func serverCloseEndsIteration() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
