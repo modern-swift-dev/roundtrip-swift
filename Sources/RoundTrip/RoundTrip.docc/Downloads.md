@@ -14,7 +14,9 @@ let response = try await HttpClient().download(request: request, to: destination
 try response.checkForStatusCodeValidity(validStatusCode: [200])
 ```
 
-Use ``BackgroundHttpClient`` when an Apple app needs system-managed background transfers. Set its `completionHandler` from the application's background-session event callback, and observe `finishedTask` on the main actor.
+Use ``BackgroundHttpClient`` when an Apple app needs system-managed background transfers. Set its `completionHandler` from the application's background-session event callback, and observe `finishedTask`, `finishedUpload` and `failedTask` on the main actor.
+
+A transfer succeeds with a status from 200 to 299. Any other status, a transport error or a cancellation sets `failedTask` instead, with the reason as an ``ApiError``. The body of a failed download is discarded.
 
 Releasing a background client lets its existing transfers and delegate callbacks finish. The session then invalidates and releases its resources. Keep the client alive while observing `finishedTask`; its `completionHandler` remains available to the session until background events finish, even after the client is released. The handler is cleared and called once on the main actor; install a new handler for each background-session event callback. Completed downloads are still moved into the download cache.
 

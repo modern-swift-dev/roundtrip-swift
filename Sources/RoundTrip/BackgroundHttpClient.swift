@@ -26,6 +26,25 @@
             public let file: URL
         }
 
+        /// An upload the server accepted with a `2xx` status.
+        public struct BackgroundUpload: Sendable {
+            public let sessionId: String
+            public let requestURL: URL
+
+            /// The status and headers of the response. A background session does not provide its body.
+            public let response: ApiResponse
+        }
+
+        /// A download or upload that did not succeed.
+        public struct BackgroundFailure: Sendable {
+            public let sessionId: String
+            public let requestURL: URL
+
+            /// `ApiError.invalidStatusCode` for a status outside `200..<300`, `ApiError.fileSystemError`
+            /// when a downloaded file cannot be saved, or the transfer error mapped to an `ApiError`.
+            public let error: ApiError
+        }
+
         private var sessionEvents: BackgroundSessionDelegate!
 
         /// The completion handler for background I/O.
@@ -41,8 +60,14 @@
         /// The URL Session
         private(set) var session: URLSession!
 
-        /// Background Session Events subject
+        /// The latest download that succeeded, with its file.
         @MainActor @Published public var finishedTask: BackgroundTask?
+
+        /// The latest upload that succeeded.
+        @MainActor @Published public var finishedUpload: BackgroundUpload?
+
+        /// The latest transfer that failed, cancelled ones included.
+        @MainActor @Published public var failedTask: BackgroundFailure?
 
         /// The dispatch queue for the cancellables
         private let httpClientQueue = DispatchQueue(label: "background-http-client-dispatch-queue", qos: .background)
@@ -58,7 +83,8 @@
         /// The Initializer
         /// - parameter name: The name of the session
         /// - parameter timeoutForRequest: See `URLSessionConfiguration.timeoutForRequest`
-        /// - parameter timeoutForResource: See `URLSessionConfiguration.timeoutForResource`
+        /// - parameter timeoutForResource: See `URLSessionConfiguration.timeoutForResource`. Defaults to
+        ///   7 days, the system default: the system can hold a discretionary transfer back for hours.
         /// - parameter minimumTLSVersion: See `tls_protocol_version_t`
         /// - parameter maximumTLSVersion: See `tls_protocol_version_t`
         /// - parameter httpShouldUsePipelining: See `URLSessionConfiguration.httpShouldSetCookies`
@@ -72,7 +98,7 @@
         @MainActor public init(
             name: String,
             timeoutForRequest: TimeInterval = 1800.0,
-            timeoutForResource: TimeInterval = 1800.0,
+            timeoutForResource: TimeInterval = 604_800.0,
             minimumTLSVersion: tls_protocol_version_t = .TLSv12,
             maximumTLSVersion: tls_protocol_version_t = .TLSv13,
             httpShouldUsePipelining: Bool = false,
@@ -107,9 +133,16 @@
         }
 
         private func createSession(configuration: URLSessionConfiguration) {
-            sessionEvents = BackgroundSessionDelegate { [weak self] task in
+            sessionEvents = BackgroundSessionDelegate { [weak self] event in
                 Task { @MainActor [weak self] in
-                    self?.finishedTask = task
+                    switch event {
+                        case let .downloaded(task):
+                            self?.finishedTask = task
+                        case let .uploaded(upload):
+                            self?.finishedUpload = upload
+                        case let .failed(failure):
+                            self?.failedTask = failure
+                    }
                 }
             }
             session = URLSession(
@@ -186,20 +219,37 @@
             sessionEvents.urlSession(session, task: task, didFinishCollecting: metrics)
         }
 
-        #if os(iOS) || os(watchOS)
-            public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-                sessionEvents.urlSessionDidFinishEvents(forBackgroundURLSession: session)
-            }
-        #endif
+        public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+            sessionEvents.urlSessionDidFinishEvents(forBackgroundURLSession: session)
+        }
     }
 
     /// Retained by URLSession through graceful invalidation, independently of the client.
     final class BackgroundSessionDelegate: NSObject, URLSessionDownloadDelegate {
-        let completionHandlerState = Mutex<(@Sendable () -> Void)?>(nil)
-        private let didFinish: @Sendable (BackgroundHttpClient.BackgroundTask) -> Void
+        /// How a transfer ended.
+        enum Event: Sendable {
+            case downloaded(BackgroundHttpClient.BackgroundTask)
+            case uploaded(BackgroundHttpClient.BackgroundUpload)
+            case failed(BackgroundHttpClient.BackgroundFailure)
+        }
 
-        init(didFinish: @escaping @Sendable (BackgroundHttpClient.BackgroundTask) -> Void) {
+        let completionHandlerState = Mutex<(@Sendable () -> Void)?>(nil)
+        private let didFinish: @Sendable (Event) -> Void
+
+        init(didFinish: @escaping @Sendable (Event) -> Void) {
             self.didFinish = didFinish
+        }
+
+        /// Why a transfer failed, or `nil` when it succeeded. `URLSession` reports no error for an
+        /// HTTP error status.
+        static func failure(error: (any Error)?, response: URLResponse?) -> ApiError? {
+            if let error {
+                return error.asApiError
+            }
+            if let response = response as? HTTPURLResponse, !response.is2xx {
+                return .invalidStatusCode(response.statusCode, ApiResponse(data: nil, response: response))
+            }
+            return nil
         }
 
         func urlSession(
@@ -210,15 +260,31 @@
             guard let identifier = session.configuration.identifier, let currentRequest = downloadTask.currentRequest, let currentURL = currentRequest.url else {
                 return
             }
+            // `urlSession(_:task:didCompleteWithError:)` reports the failure.
+            guard Self.failure(error: nil, response: downloadTask.response) == nil else {
+                return
+            }
             do {
                 let newFile = try RoundTripSupport.downloadDirectory()
                     .appendingPathComponent(UUID().uuidString)
                     .appendingPathExtension(currentURL.pathExtension)
                 try FileManager.default.moveItem(at: location, to: newFile)
-                let task = BackgroundHttpClient.BackgroundTask(sessionId: identifier, requestURL: currentURL, file: newFile)
-                didFinish(task)
+                didFinish(.downloaded(.init(sessionId: identifier, requestURL: currentURL, file: newFile)))
             } catch {
                 RoundTripSupport.log(error)
+                didFinish(.failed(.init(sessionId: identifier, requestURL: currentURL, error: .fileSystemError)))
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            guard let identifier = session.configuration.identifier, let currentURL = task.currentRequest?.url else {
+                return
+            }
+            if let failure = Self.failure(error: error, response: task.response) {
+                RoundTripSupport.log(failure, message: "\(task.currentRequest?.httpMethod ?? "??") \(currentURL.path)")
+                didFinish(.failed(.init(sessionId: identifier, requestURL: currentURL, error: failure)))
+            } else if task is URLSessionUploadTask {
+                didFinish(.uploaded(.init(sessionId: identifier, requestURL: currentURL, response: ApiResponse(data: nil, response: task.response))))
             }
         }
 
@@ -260,14 +326,12 @@
             }
         }
 
-        #if os(iOS) || os(watchOS)
-            func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-                if let identifier = session.configuration.identifier {
-                    RoundTripSupport.logDebug("Background URL Session \(identifier) will complete background transfers")
-                }
-                completeBackgroundEvents()
+        func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+            if let identifier = session.configuration.identifier {
+                RoundTripSupport.logDebug("Background URL Session \(identifier) will complete background transfers")
             }
-        #endif
+            completeBackgroundEvents()
+        }
     }
 
 #endif

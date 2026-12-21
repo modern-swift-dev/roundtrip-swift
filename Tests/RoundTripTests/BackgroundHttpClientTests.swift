@@ -62,7 +62,11 @@
 
         @Test func independentDelegatePreservesCompletedDownload() throws {
             let completed = Mutex<BackgroundHttpClient.BackgroundTask?>(nil)
-            let delegate = BackgroundSessionDelegate { task in completed.withLock { $0 = task } }
+            let delegate = BackgroundSessionDelegate { event in
+                if case let .downloaded(task) = event {
+                    completed.withLock { $0 = task }
+                }
+            }
             let name = "BackgroundHttpClientTests.persistence.\(UUID())"
             let session = URLSession(configuration: .background(withIdentifier: name))
             defer { session.invalidateAndCancel() }
@@ -80,6 +84,49 @@
             #expect(result.requestURL == task.currentRequest?.url)
             #expect(try Data(contentsOf: result.file) == payload)
             #expect(!FileManager.default.fileExists(atPath: source.path))
+        }
+
+        @Test func completionReportsFailuresAndUploads() throws {
+            let events = Mutex<[BackgroundSessionDelegate.Event]>([])
+            let delegate = BackgroundSessionDelegate { event in events.withLock { $0.append(event) } }
+            let name = "BackgroundHttpClientTests.completion.\(UUID())"
+            let session = URLSession(configuration: .background(withIdentifier: name))
+            defer { session.invalidateAndCancel() }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("background-upload-\(UUID()).txt")
+            try Data("upload".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let download = session.downloadTask(with: try requestURL())
+            let upload = session.uploadTask(with: URLRequest(url: try requestURL()), fromFile: file)
+
+            delegate.urlSession(session, task: download, didCompleteWithError: URLError(.timedOut))
+            delegate.urlSession(session, task: download, didCompleteWithError: nil)
+            delegate.urlSession(session, task: upload, didCompleteWithError: nil)
+
+            let received = events.withLock { $0 }
+            try #require(received.count == 2)
+            guard case let .failed(failure) = received[0], case .networkUnreachable = failure.error else {
+                Issue.record("Expected a failure, got \(received[0])")
+                return
+            }
+            #expect(failure.sessionId == name)
+            #expect(failure.requestURL == download.currentRequest?.url)
+            guard case let .uploaded(finished) = received[1] else {
+                Issue.record("Expected an upload, got \(received[1])")
+                return
+            }
+            #expect(finished.requestURL == upload.currentRequest?.url)
+        }
+
+        @Test(arguments: [200, 204, 304, 404, 500]) func errorStatusIsAFailure(status: Int) throws {
+            let response = HTTPURLResponse(url: try requestURL(), statusCode: status, httpVersion: nil, headerFields: nil)
+            let failure = BackgroundSessionDelegate.failure(error: nil, response: response)
+            if (200 ..< 300).contains(status) {
+                #expect(failure == nil)
+            } else if case let .invalidStatusCode(code, _)? = failure {
+                #expect(code == status)
+            } else {
+                Issue.record("Expected an invalid status, got \(String(describing: failure))")
+            }
         }
 
         @Test(.timeLimit(.minutes(1))) func completesBackgroundEventsOnceOnMainActor() async {
