@@ -17,6 +17,17 @@
                 return configuration
             }
 
+            @Test func callsTheSessionDelegateInOrder() async {
+                let service = NetworkService(configuration: configuration())
+                let (indices, continuation) = AsyncStream<Int>.makeStream()
+                for index in 0 ..< 200 {
+                    service.session.delegateQueue.addOperation { continuation.yield(index) }
+                }
+                service.session.delegateQueue.addBarrierBlock { continuation.finish() }
+
+                #expect(await indices.reduce(into: []) { $0.append($1) } == Array(0 ..< 200))
+            }
+
             @Test func executesGETAndPOSTRequests() async throws {
                 let getURL = try #require(URL(string: "https://network-service.example.com/users"))
                 let getData = Data(#"{"id":1}"#.utf8)

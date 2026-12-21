@@ -36,6 +36,8 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         queue.name = "\(rootName).NetworkService"
         queue.qualityOfService = .default
         queue.underlyingQueue = DispatchQueue.global(qos: .default)
+        // URLSession needs a serial queue to call its delegate in order.
+        queue.maxConcurrentOperationCount = 1
         return queue
     }
 
