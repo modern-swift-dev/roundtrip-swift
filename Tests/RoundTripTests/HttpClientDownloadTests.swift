@@ -175,6 +175,7 @@
 
             // MARK: - WebSocket Tests
 
+            @available(*, deprecated)
             @MainActor @Test func webSocketClientCreation() throws {
                 let client = HttpClient(configuration: createMockedConfiguration())
 
@@ -187,6 +188,7 @@
                 _ = wssClient
             }
 
+            @available(*, deprecated)
             @MainActor @Test func webSocketClientWithKeepAlive() throws {
                 let client = HttpClient(configuration: createMockedConfiguration())
 

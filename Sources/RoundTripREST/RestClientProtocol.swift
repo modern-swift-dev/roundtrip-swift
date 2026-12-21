@@ -53,6 +53,7 @@ public protocol RestClientProtocol: Sendable {
 
     #if canImport(Combine)
         /// Create a web-socket
+        @available(*, deprecated, message: "Use webSocket(request:), which returns a WebSocketConnection.")
         @MainActor func webSocketClient(
             request: any URLRequestConvertible,
             keepAlive: WSSClient.KeepAliveConfig?

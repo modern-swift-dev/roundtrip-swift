@@ -47,7 +47,9 @@ Default headers apply only where a request does not set its own value, so a requ
 
 ## WebSocket events
 
-On the main actor, create a socket with `webSocketClient(request:keepAlive:)` and keep its subscriptions alive. The socket exposes its current `state`, the `$state` publisher, and the `event` publisher for incoming messages and connection events.
+Use ``RestClient/webSocket(request:)`` in new code. The WebSockets article covers it.
+
+The Combine client is deprecated. On the main actor, create a socket with `webSocketClient(request:keepAlive:)` and keep its subscriptions alive. The socket exposes its current `state`, the `$state` publisher, and the `event` publisher for incoming messages and connection events.
 
 ```swift
 let events = socket.event.sink { event in

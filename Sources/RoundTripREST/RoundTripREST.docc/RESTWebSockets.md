@@ -40,4 +40,4 @@ Once open, the connection behaves as RoundTrip's WebSockets article describes:
 
 ## Combine
 
-``RestClient/webSocketClient(request:keepAlive:)`` still creates a main-actor ``WSSClient`` that publishes events through Combine. The REST client article covers it.
+``RestClient/webSocketClient(request:keepAlive:)`` and the main-actor ``WSSClient`` it creates are deprecated. Use ``RestClient/webSocket(request:)`` in new code. `WebSocketConnection` has no keep-alive timer, so call its `ping(timeout:)` from your own task when the server expects pings. The REST client article covers the deprecated client.

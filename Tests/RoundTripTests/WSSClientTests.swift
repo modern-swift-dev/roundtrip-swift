@@ -10,6 +10,7 @@
 
     @MainActor @Suite(.serialized) struct WSSClientTests {
 
+        @available(*, deprecated)
         @Test func keepAliveConfigStoresEnabledAndDelay() {
             let config = WSSClient.KeepAliveConfig(enabled: true, delay: 12.5)
 
@@ -17,6 +18,7 @@
             #expect(config.delay == 12.5)
         }
 
+        @available(*, deprecated)
         @Test func delegateOpenAndClosePublishEventsAndUpdateState() async throws {
             let (session, task) = try makeWebSocketTask()
             defer {
@@ -61,6 +63,7 @@
         }
 
         #if !os(watchOS)
+            @available(*, deprecated)
             @Test(.timeLimit(.minutes(1))) func lostConnectionDisconnectsAndStopsKeepAlive() async throws {
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request)
@@ -108,6 +111,7 @@
             }
         #endif
 
+        @available(*, deprecated)
         @Test func disconnectedClientIgnoresOutboundActions() throws {
             let (session, task) = try makeWebSocketTask()
             defer {
@@ -135,6 +139,7 @@
             _ = cancellable
         }
 
+        @available(*, deprecated)
         @Test func releasingClientReleasesDelegateOwnership() throws {
             let (session, task) = try makeWebSocketTask()
             defer {
@@ -154,6 +159,7 @@
             return (session, session.webSocketTask(with: url))
         }
 
+        @available(*, deprecated)
         private func label(for event: WSSClient.WSSEvent) -> String {
             switch event {
                 case .connected:
@@ -179,6 +185,7 @@
             }
         }
 
+        @available(*, deprecated)
         private func label(for code: URLSessionWebSocketTask.CloseCode) -> String {
             switch code {
                 case .goingAway:

@@ -14,12 +14,14 @@
             case disconnectedGoingAway
         }
 
+        @available(*, deprecated)
         @Test func keepAliveConfigurationStoresValues() {
             let configuration = WSSClient.KeepAliveConfig(enabled: true, delay: 12.5)
             #expect(configuration.enabled)
             #expect(configuration.delay == 12.5)
         }
 
+        @available(*, deprecated)
         @Test func delegatePublishesConnectionStateChanges() async throws {
             let (session, task) = try webSocketTask()
             defer { task.cancel(with: .goingAway, reason: nil); session.invalidateAndCancel() }
@@ -60,6 +62,7 @@
             }
         }
 
+        @available(*, deprecated)
         @Test func taskDelegateDoesNotRetainClient() throws {
             let (session, task) = try webSocketTask()
             defer { session.invalidateAndCancel() }
@@ -72,6 +75,7 @@
         }
 
         #if !os(watchOS)
+            @available(*, deprecated)
             @Test(.timeLimit(.minutes(1))) func lostConnectionDisconnectsAndStopsKeepAlive() async throws {
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request)
@@ -119,6 +123,7 @@
             }
         #endif
 
+        @available(*, deprecated)
         @Test func disconnectedClientIgnoresOutboundActions() throws {
             let (session, task) = try webSocketTask()
             defer { task.cancel(with: .goingAway, reason: nil); session.invalidateAndCancel() }

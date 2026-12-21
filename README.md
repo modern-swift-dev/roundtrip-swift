@@ -9,7 +9,7 @@ RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux 
 On Linux, the async API is available: `HttpClient`, `RestClient`, `NetworkService`, `RestClientProtocol`, `NetworkServiceProtocol`, `ApiError`, `ApiOperationResult`, `ServerSentEvents` and `WebSocketConnection`. This API stays Apple-only:
 
 - Combine API: the publishers of `HttpClient`, `URLSession` and `URLRequestAdapter`, `ApiError.fail()`, `NetworkServiceProtocol.httpHeaders` and `NetworkServiceDelegate.httpHeaders`. On Linux, `RestClient.init` has no `errorSubject` parameter, so API errors are only thrown.
-- `WSSClient` in both modules, `HttpClient.webSocketClient(request:keepAlive:)` and `RestClientProtocol.webSocketClient(request:keepAlive:)`.
+- The deprecated `WSSClient` in both modules, `HttpClient.webSocketClient(request:keepAlive:)` and `RestClientProtocol.webSocketClient(request:keepAlive:)`.
 - `BackgroundHttpClient`.
 - `ServerTrustPolicy`, and the `serverTrustPolicy` parameter of `NetworkService.init`.
 - `MultipartBody.Part` initializers that take a `UIImage`, and `URLRequestBuilder.MimeType.universalType`.

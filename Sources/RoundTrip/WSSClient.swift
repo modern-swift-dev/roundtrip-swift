@@ -19,6 +19,7 @@
     /// ```
     ///
     /// WebSocket state, events, and task lifetimes are isolated to the main actor.
+    @available(*, deprecated, message: "Use HttpClient.webSocket(request:), which returns a WebSocketConnection.")
     @MainActor public final class WSSClient: NSObject {
 
         /// The possible events for a websocket
@@ -130,6 +131,7 @@
     }
 
     // MARK: - Message Methods
+    @available(*, deprecated)
     public extension WSSClient {
 
         private func configureKeepAliveTimer() {
@@ -157,6 +159,7 @@
     }
 
     // MARK: - Message Methods
+    @available(*, deprecated)
     public extension WSSClient {
 
         /// Connect the websocket
@@ -232,6 +235,7 @@
     }
 
     // MARK: - Message Methods
+    @available(*, deprecated)
     public extension WSSClient {
 
         /// Send a ping
@@ -291,6 +295,7 @@
     }
 
     // MARK: - URLSessionDelegate
+    @available(*, deprecated)
     extension WSSClient: URLSessionWebSocketDelegate {
 
         public nonisolated func urlSession(
@@ -325,6 +330,7 @@
     }
 
     /// URLSession tasks retain their delegates, so the proxy must not retain the client.
+    @available(*, deprecated)
     @MainActor private final class WeakWebSocketDelegate: NSObject, URLSessionWebSocketDelegate {
         private weak var client: WSSClient?
 

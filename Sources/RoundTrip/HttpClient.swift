@@ -60,6 +60,7 @@ public final class HttpClient: Sendable {
         ///   - request: The request used to create the WebSocket task.
         ///   - keepAlive: The optional keep-alive timer configuration.
         /// - Returns: A main-actor-isolated WebSocket client.
+        @available(*, deprecated, message: "Use webSocket(request:), which returns a WebSocketConnection.")
         @MainActor public func webSocketClient(
             request: any URLRequestConvertible,
             keepAlive: WSSClient.KeepAliveConfig = .init(enabled: false, delay: 30.0)

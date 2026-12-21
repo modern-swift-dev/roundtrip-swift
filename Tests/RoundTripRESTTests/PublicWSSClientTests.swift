@@ -5,6 +5,7 @@
     import Testing
 
     @MainActor struct PublicRESTWSSClientTests {
+        @available(*, deprecated)
         @Test func externalConsumerCanObserveStateAndEvents() async throws {
             let session = URLSession(configuration: .ephemeral)
             let url = try #require(URL(string: "wss://example.com/socket"))

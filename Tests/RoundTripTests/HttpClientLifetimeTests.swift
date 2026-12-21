@@ -49,6 +49,7 @@
                 #expect(try Data(contentsOf: destination) == Data("body".utf8))
             }
 
+            @available(*, deprecated)
             @MainActor @Test func webSocketClientOutlivesTheClient() async throws {
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request, greeting: "hello")

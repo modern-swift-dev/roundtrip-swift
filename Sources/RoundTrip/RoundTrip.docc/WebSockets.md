@@ -74,7 +74,9 @@ Clients built on RoundTripREST should call `RestClient.webSocket(request:)` inst
 
 ## Combine
 
-``HttpClient/webSocketClient(request:keepAlive:)`` creates a main-actor ``WSSClient`` that publishes connection and message events through Combine.
+``HttpClient/webSocketClient(request:keepAlive:)`` and the main-actor ``WSSClient`` it creates are deprecated. Use ``HttpClient/webSocket(request:)`` in new code. ``WebSocketConnection`` has no keep-alive timer, so call ``WebSocketConnection/ping(timeout:)`` from your own task when the server expects pings.
+
+Existing code receives connection and message events through Combine:
 
 ```swift
 import Combine

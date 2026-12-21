@@ -17,6 +17,7 @@
     /// A WebSocket client supporting lifecycle pings and configurable keep-alive.
     ///
     /// WebSocket state, events, tasks, and lifecycle notifications are isolated to the main actor.
+    @available(*, deprecated, message: "Use RestClient.webSocket(request:), which returns a WebSocketConnection.")
     @MainActor public final class WSSClient: NSObject {
 
         /// The possible events for a websocket.
@@ -242,6 +243,7 @@
         }
     }
 
+    @available(*, deprecated)
     public extension WSSClient {
 
         /// Sends a ping.
@@ -300,6 +302,7 @@
         }
     }
 
+    @available(*, deprecated)
     extension WSSClient: URLSessionWebSocketDelegate {
 
         public nonisolated func urlSession(
@@ -339,6 +342,7 @@
     }
 
     /// URLSession tasks retain their delegates, so the proxy must not retain the client.
+    @available(*, deprecated)
     @MainActor private final class WeakWebSocketDelegate: NSObject, URLSessionWebSocketDelegate {
         private weak var client: WSSClient?
 
