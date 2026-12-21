@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 defaults:
@@ -88,6 +90,26 @@ jobs:
             options=(-parallel-testing-enabled NO)
           fi
           xcodebuild test -scheme RoundTrip-Package -destination "$destination" "${options[@]}" 2>&1 \
+            | mint run --no-install cpisciotta/xcbeautify -q
+
+  apple-builds:
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [tvOS, watchOS, visionOS]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xcbeautify
+        run: |
+          brew install mint
+          mint install cpisciotta/xcbeautify
+      - name: Build the package and its tests for ${{ matrix.platform }}
+        run: |
+          xcodebuild build-for-testing -scheme RoundTrip-Package \
+            -destination 'generic/platform=${{ matrix.platform }} Simulator' 2>&1 \
             | mint run --no-install cpisciotta/xcbeautify -q
 
   linux:
