@@ -2,6 +2,7 @@
     import Combine
     import Foundation
     import os
+    import RoundTrip
 
     #if canImport(FoundationNetworking)
         import FoundationNetworking
@@ -227,7 +228,7 @@
         }
 
         private static func log(_ error: any Error) {
-            logger.error("\(String(describing: error), privacy: .public)")
+            logger.error("\(RoundTripSupport.logSummary(of: error), privacy: .public): \(String(describing: error), privacy: .private)")
         }
     }
 

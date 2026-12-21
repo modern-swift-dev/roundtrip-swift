@@ -363,9 +363,9 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         } catch {
             #if canImport(os)
                 Logger(subsystem: "RoundTripREST", category: "NetworkService")
-                    .error("Unable to read upload size: \(String(describing: error), privacy: .public)")
+                    .error("Unable to read upload size: \(RoundTripSupport.logSummary(of: error), privacy: .public)")
             #else
-                FileHandle.standardError.write(Data("[RoundTripREST] Unable to read upload size: \(error)\n".utf8))
+                FileHandle.standardError.write(Data("[RoundTripREST] Unable to read upload size: \(RoundTripSupport.logSummary(of: error))\n".utf8))
             #endif
             return nil
         }

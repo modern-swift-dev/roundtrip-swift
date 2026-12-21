@@ -6,7 +6,7 @@ import Foundation
     import os
 #endif
 
-enum RoundTripSupport {
+package enum RoundTripSupport {
     #if canImport(os)
         private static let log = OSLog(subsystem: "RoundTrip", category: "HTTP")
         private static let logger = Logger(log)
@@ -62,20 +62,37 @@ enum RoundTripSupport {
         return formatter
     }()
 
+    /// The domain and code of an error, which are safe to log publicly.
+    ///
+    /// The description of an error can hold a URL with credentials in its query, response headers
+    /// or a response body.
+    package static func logSummary(of error: any Error) -> String {
+        switch error as? ApiError {
+            case let .unknown(underlying?):
+                return logSummary(of: underlying)
+            case let .responseDecodingFailed(_, underlying):
+                return logSummary(of: underlying)
+            default:
+                let error = error as NSError
+                return "\(error.domain) \(error.code)"
+        }
+    }
+
     static func log(_ error: any Error, message: String? = nil) {
-        let description = (error as? any LocalizedError)?.errorDescription ?? String(describing: error)
+        let summary = logSummary(of: error)
         #if canImport(os)
+            let description = String(describing: error)
             if let message {
-                logger.error("\(message, privacy: .public) --> \(description, privacy: .public)")
+                logger.error("\(message, privacy: .public) --> \(summary, privacy: .public): \(description, privacy: .private)")
             } else {
-                logger.error("\(description, privacy: .public)")
+                logger.error("\(summary, privacy: .public): \(description, privacy: .private)")
             }
         #else
             // Without the unified logging system, errors go to standard error.
             let line = if let message {
-                "[RoundTrip] \(message) --> \(description)\n"
+                "[RoundTrip] \(message) --> \(summary)\n"
             } else {
-                "[RoundTrip] \(description)\n"
+                "[RoundTrip] \(summary)\n"
             }
             FileHandle.standardError.write(Data(line.utf8))
         #endif

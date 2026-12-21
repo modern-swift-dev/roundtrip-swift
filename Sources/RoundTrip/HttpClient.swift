@@ -409,11 +409,8 @@ public class HttpClientDelegate: NSObject, URLSessionTaskDelegate, @unchecked Se
 
                 let totalByteAsString = RoundTripSupport.byteCount(totalBytes)
 
-                let msg = if let query = request.url?.query {
-                    "\(status) \(request.httpMethod ?? "???") \(request.url?.path ?? "/")?\(query) - \(totalByteAsString) - \(timeAsString)"
-                } else {
-                    "\(status) \(request.httpMethod ?? "???") \(request.url?.path ?? "/") - \(totalByteAsString) - \(timeAsString)"
-                }
+                // The query is left out: it can hold credentials.
+                let msg = "\(status) \(request.httpMethod ?? "???") \(request.url?.path ?? "/") - \(totalByteAsString) - \(timeAsString)"
                 RoundTripSupport.logDebug("Incoming Http Response: \(msg)")
             }
         }
