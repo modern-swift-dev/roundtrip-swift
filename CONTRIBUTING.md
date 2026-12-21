@@ -8,4 +8,6 @@ When reporting a bug, include the platform, the request or response shape when s
 
 ## Platform validation
 
-RoundTrip supports watchOS 11. The watchOS lane runs the remaining compatible suites. Five Mocker-backed test files use `#if !os(watchOS)` because watchOS does not route POST and upload requests through a custom `URLProtocol`. The other Apple platforms run those tests.
+RoundTrip supports watchOS 11. CI runs the tests on macOS, iOS and Linux. For tvOS, watchOS and visionOS it only builds the package and its tests, so run `make tvos`, `make watchos` or `make visionos` locally when a change affects one of them.
+
+Some test files use `#if !os(watchOS)`. watchOS does not route POST and upload requests through a custom `URLProtocol`, which the Mocker-backed tests need, and it restricts the listening sockets that the loopback tests need. The other Apple platforms run those tests.
