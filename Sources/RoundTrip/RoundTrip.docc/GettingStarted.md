@@ -2,7 +2,7 @@
 
 [Documentation index](<doc:RoundTrip>)
 
-RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, and visionOS 2. It does not support Linux.
+RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, the Combine API, `WSSClient`, `BackgroundHttpClient` and `ServerTrustPolicy` are unavailable, and `WebSocketConnection` runs on SwiftNIO. The README lists the differences.
 
 The watchOS lane runs the remaining compatible suites. Five Mocker-backed test files use `#if !os(watchOS)` because watchOS does not route POST and upload requests through a custom `URLProtocol`. The other Apple platforms run those tests.
 

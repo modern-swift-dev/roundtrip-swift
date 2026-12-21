@@ -111,6 +111,13 @@ private final class PartialOutputStream: OutputStream {
         super.init(toMemory: ())
     }
 
+    #if canImport(FoundationNetworking)
+        /// swift-corelibs-foundation marks this initializer `required`.
+        required init(toMemory _: ()) {
+            fatalError("Use init(maximumWrite:failureResult:)")
+        }
+    #endif
+
     override func open() {}
 
     override func close() {}
@@ -118,6 +125,13 @@ private final class PartialOutputStream: OutputStream {
     override var streamError: (any Error)? {
         failureResult == -1 && !written.isEmpty ? CocoaError(.fileWriteOutOfSpace) : nil
     }
+
+    #if canImport(FoundationNetworking)
+        /// The library reads `streamError` only from a stream in the error status there.
+        override var streamStatus: Stream.Status {
+            streamError == nil ? .open : .error
+        }
+    #endif
 
     override func write(_ buffer: UnsafePointer<UInt8>, maxLength len: Int) -> Int {
         if let failureResult, !written.isEmpty {

@@ -1,10 +1,25 @@
 # RoundTrip
 
-RoundTrip provides HTTP request construction and async URLSession operations for Apple platforms. RoundTripREST adds a client for APIs with a shared base URL, default headers, response validation, and JSON decoding.
+RoundTrip provides HTTP request construction and async URLSession operations for Apple platforms and Linux. RoundTripREST adds a client for APIs with a shared base URL, default headers, response validation, and JSON decoding.
 
 ## Platform support
 
-RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, and visionOS 2. Linux is not supported.
+RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux with Swift 6.3. CI tests Linux in the `swift:6.3` Docker image.
+
+On Linux, the async API is available: `HttpClient`, `RestClient`, `NetworkService`, `RestClientProtocol`, `NetworkServiceProtocol`, `ApiError`, `ApiOperationResult`, `ServerSentEvents` and `WebSocketConnection`. This API stays Apple-only:
+
+- Combine API: the publishers of `HttpClient`, `URLSession` and `URLRequestAdapter`, `ApiError.fail()`, `NetworkServiceProtocol.httpHeaders` and `NetworkServiceDelegate.httpHeaders`. On Linux, `RestClient.init` has no `errorSubject` parameter, so API errors are only thrown.
+- `WSSClient` in both modules, `HttpClient.webSocketClient(request:keepAlive:)` and `RestClientProtocol.webSocketClient(request:keepAlive:)`.
+- `BackgroundHttpClient`.
+- `ServerTrustPolicy`, and the `serverTrustPolicy` parameter of `NetworkService.init`.
+- `MultipartBody.Part` initializers that take a `UIImage`, and `URLRequestBuilder.MimeType.universalType`.
+
+Linux differs in these ways:
+
+- RoundTrip logs errors to standard error instead of `os.Logger`, and logs no debug messages.
+- Each server-sent event stream runs on its own `URLSession`, made from the configuration of the client's session, and each WebSocket connection on its own connection. `invalidate()`, `cancelAll()` and releasing the client do not close them. Cancel the iterating task, or release the stream or connection, to close it.
+- `WebSocketConnection` runs on [SwiftNIO](https://github.com/apple/swift-nio) rather than `URLSession`, because FoundationNetworking hands WebSockets to libcurl, which most distributions, the `swift:6.3` image included, build without WebSocket support. From the session configuration it applies `httpAdditionalHeaders` and `timeoutIntervalForRequest`, which limits the handshake, but not proxies, cookies or the session delegate. TLS validates the server against the system's trust store.
+- `URLSessionWebSocketTask.CloseCode` cannot represent a close code it does not name, such as an application code from 4000 to 4999, so `WebSocketConnection.closeCode` reports such a code as `unsupportedData`.
 
 ## Install
 

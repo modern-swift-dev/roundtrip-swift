@@ -60,6 +60,14 @@ The session's `timeoutIntervalForRequest` applies to the handshake only. An open
 
 The client receives messages of up to 1 MiB, the default `maximumMessageSize` of `URLSessionWebSocketTask`. A larger incoming message makes iteration throw `POSIXError(.EMSGSIZE)` ("Message too long"), and the client closes the connection with `messageTooBig` (`1009`). ``WebSocketConnection/closeCode`` stays `nil`, because the server sent no close frame. The limit doesn't apply to messages the client sends.
 
+## Linux
+
+On Linux, ``WebSocketConnection`` runs on SwiftNIO instead of `URLSession`, with the same behavior, limits and errors, with three differences:
+
+- The client always sends its close frame.
+- From the session configuration, the client applies `httpAdditionalHeaders` and `timeoutIntervalForRequest` only. It ignores proxies, cookies and the session delegate, and TLS validates the server against the system's trust store.
+- `URLSessionWebSocketTask.CloseCode` is a closed enumeration on Linux, so ``WebSocketConnection/closeCode`` reports a code it does not name, such as an application code from 4000 to 4999, as `unsupportedData`.
+
 ## REST clients
 
 Clients built on RoundTripREST should call `RestClient.webSocket(request:)` instead. It returns the same ``WebSocketConnection``, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and sends errors to the client's error subject. RoundTripREST's WebSockets article covers it.

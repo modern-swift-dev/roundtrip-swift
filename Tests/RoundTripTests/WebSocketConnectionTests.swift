@@ -1,8 +1,10 @@
-// watchOS restricts Network.framework listeners, so these loopback tests run on the other platforms.
-#if canImport(Network) && !os(watchOS)
-    import CryptoKit
+// watchOS restricts listening sockets, so these loopback tests run on the other platforms.
+#if !os(watchOS)
     import Foundation
-    import Network
+    #if canImport(FoundationNetworking)
+        import FoundationNetworking
+    #endif
+    import LoopbackTestSupport
     @testable import RoundTrip
     import Synchronization
     import Testing
@@ -74,7 +76,15 @@
             try await socket.send(.text(WebSocketTestServer.closeCommand))
             for try await _ in socket {}
 
-            #expect(socket.closeCode == WebSocketTestServer.serverCloseCode)
+            #if os(Linux)
+                // Linux's `URLSessionWebSocketTask.CloseCode` is a closed enum without application codes.
+                withKnownIssue("Linux reports a close code that CloseCode does not name as unsupportedData") {
+                    #expect(socket.closeCode?.rawValue == Int(WebSocketTestServer.serverCloseCode))
+                }
+                #expect(socket.closeCode == .unsupportedData)
+            #else
+                #expect(socket.closeCode?.rawValue == Int(WebSocketTestServer.serverCloseCode))
+            #endif
         }
 
         @Test func deliversEveryMessageSentBeforeServerClose() async throws {
@@ -118,8 +128,7 @@
 
             socket.close(code: code, reason: Data("rejected".utf8))
 
-            let expectedCode = try #require(NWProtocolWebSocket.CloseCode.Defined(rawValue: UInt16(code.rawValue)))
-            await expectClose(from: server, code: .protocolCode(expectedCode), reason: Data("rejected".utf8))
+            await expectClose(from: server, code: code, reason: Data("rejected".utf8))
         }
 
         @Test func answersServerPingWhileIterating() async throws {
@@ -198,7 +207,7 @@
             } throws: { error in
                 (error as? POSIXError)?.code == .EMSGSIZE
             }
-            await expectClose(from: server, code: .protocolCode(.messageTooBig))
+            await expectClose(from: server, code: .messageTooBig)
         }
 
         @Test func clientCloseEndsIterationAndNotifiesServer() async throws {
@@ -212,7 +221,7 @@
             socket.close(code: .normalClosure)
 
             try await iteration.value
-            await expectClose(from: server, code: .protocolCode(.normalClosure))
+            await expectClose(from: server, code: .normalClosure)
             await #expect(throws: (any Error).self) {
                 try await socket.send(.text("late"))
             }
@@ -246,7 +255,7 @@
             }
             consumer.cancel()
 
-            await expectClose(from: server, code: .protocolCode(.goingAway))
+            await expectClose(from: server, code: .goingAway)
             await #expect(throws: CancellationError.self) {
                 try await consumer.value
             }
@@ -260,7 +269,7 @@
 
             socket = nil
 
-            await expectClose(from: server, code: .protocolCode(.goingAway))
+            await expectClose(from: server, code: .goingAway)
         }
 
         @Test func rejectedHandshakeThrowsStatusCodeAndResponse() async throws {
@@ -296,24 +305,28 @@
 
         /// Expects the server to receive a client close frame with a code, and a reason when one is given.
         ///
-        /// `URLSessionWebSocketTask` sometimes ends the connection without sending the close frame
-        /// passed to `cancel(with:reason:)`. It happens rarely on a developer machine and for most
-        /// connections on GitHub-hosted runners, so a missing frame is a known intermittent issue.
-        /// A frame with the wrong code or reason still fails.
+        /// On Apple platforms, `URLSessionWebSocketTask` sometimes ends the connection without sending
+        /// the close frame passed to `cancel(with:reason:)`. It happens rarely on a developer machine
+        /// and for most connections on GitHub-hosted runners, so a missing frame is a known
+        /// intermittent issue there. A frame with the wrong code or reason still fails.
         private func expectClose(
             from server: WebSocketTestServer,
-            code: NWProtocolWebSocket.CloseCode,
+            code: URLSessionWebSocketTask.CloseCode,
             reason: Data? = nil,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async {
             let close = await server.nextClose()
-            withKnownIssue("URLSession ended the connection without sending the close frame", isIntermittent: true) {
+            #if os(Linux)
                 #expect(close != nil, sourceLocation: sourceLocation)
-            }
+            #else
+                withKnownIssue("URLSession ended the connection without sending the close frame", isIntermittent: true) {
+                    #expect(close != nil, sourceLocation: sourceLocation)
+                }
+            #endif
             guard let close else {
                 return
             }
-            #expect(close.code == code, sourceLocation: sourceLocation)
+            #expect(close.code.map(Int.init) == code.rawValue, sourceLocation: sourceLocation)
             if let reason {
                 #expect(close.reason == reason, sourceLocation: sourceLocation)
             }
@@ -327,11 +340,11 @@
     /// with that code and reason, and ``burstCommand(count:)`` makes it send the messages `1`
     /// through `count` and close with `normalClosure` right away.
     ///
-    /// Thread Safety: Network.framework callbacks run on a private serial queue, and the mutable
-    /// state is protected by a mutex.
-    private final class WebSocketTestServer: @unchecked Sendable {
+    /// Thread Safety: each connection runs on its own server thread, and the streams it reports to
+    /// are safe to use from any thread.
+    private final class WebSocketTestServer: Sendable {
         static let closeCommand = "close-please"
-        static let serverCloseCode = URLSessionWebSocketTask.CloseCode(rawValue: 4000)
+        static let serverCloseCode: UInt16 = 4000
         private static let closeCommandPrefix = "close:"
         private static let burstCommandPrefix = "burst:"
 
@@ -363,87 +376,68 @@
         }
 
         struct Close: Sendable {
-            let code: NWProtocolWebSocket.CloseCode
+            let code: UInt16?
             let reason: Data?
         }
 
-        private struct State {
-            var connections: [NWConnection] = []
+        private let server: LoopbackServer
+        private let events = Events()
+
+        var url: URL {
+            server.url("/socket", scheme: "ws")
         }
 
-        private let listener: NWListener
-        private let queue = DispatchQueue(label: "websocket-test-server")
-        private let state = Mutex(State())
-        private let handshakes: AsyncStream<[Header]>
-        private let handshakesContinuation: AsyncStream<[Header]>.Continuation
-        /// Close frames the server receives, or `nil` for a connection that ends without one.
-        private let closes: AsyncStream<Close?>
-        private let closesContinuation: AsyncStream<Close?>.Continuation
-        private let connected: AsyncStream<Void>
-        private let connectedContinuation: AsyncStream<Void>.Continuation
-        private let mode: Mode
-        private(set) var url: URL
+        /// What the connection handlers report, and the latest WebSocket connection.
+        private final class Events: Sendable {
+            let connection = Mutex<LoopbackConnection?>(nil)
+            let (handshakes, handshakesContinuation) = AsyncStream<[Header]>.makeStream()
+            /// Close frames the server receives, or `nil` for a connection that ends without one.
+            let (closes, closesContinuation) = AsyncStream<Close?>.makeStream()
+            let (connected, connectedContinuation) = AsyncStream<Void>.makeStream()
+            let (pongs, pongsContinuation) = AsyncStream<Void>.makeStream()
+
+            func finish() {
+                handshakesContinuation.finish()
+                closesContinuation.finish()
+                connectedContinuation.finish()
+                pongsContinuation.finish()
+            }
+        }
 
         static func start(_ mode: Mode = .echo) async throws -> WebSocketTestServer {
-            let server = try WebSocketTestServer(mode: mode)
-            try await server.listen()
-            return server
+            try WebSocketTestServer(mode: mode)
         }
 
         private init(mode: Mode) throws {
-            self.mode = mode
-            (handshakes, handshakesContinuation) = AsyncStream.makeStream()
-            let parameters = NWParameters.tcp
-            if case .echo = mode {
-                let options = NWProtocolWebSocket.Options()
-                options.autoReplyPing = true
-                options.setClientRequestHandler(queue) { [handshakesContinuation] _, headers in
-                    handshakesContinuation.yield(headers.map { Header(name: $0.name, value: $0.value) })
-                    return NWProtocolWebSocket.Response(status: .accept, subprotocol: nil)
+            let events = events
+            server = try LoopbackServer.start { request, connection in
+                events.connectedContinuation.yield()
+                switch mode {
+                    case .echo:
+                        events.handshakesContinuation.yield(request.headers.map { Header(name: $0.key, value: $0.value) })
+                        try connection.acceptWebSocket(request)
+                        events.connection.withLock { $0 = connection }
+                        Self.echo(on: connection, events: events)
+                    case let .reject(status):
+                        try connection.respond(status: status)
+                    case .silent:
+                        connection.waitForClose()
+                    case .unresponsive:
+                        try connection.acceptWebSocket(request)
+                        events.connection.withLock { $0 = connection }
+                        connection.waitForClose()
                 }
-                parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
-            }
-            listener = try NWListener(using: parameters, on: .any)
-            (closes, closesContinuation) = AsyncStream.makeStream()
-            (connected, connectedContinuation) = AsyncStream.makeStream()
-            url = URL(string: "ws://127.0.0.1")!
-        }
-
-        private func listen() async throws {
-            let (ready, readyContinuation) = AsyncThrowingStream<UInt16, any Error>.makeStream()
-            listener.stateUpdateHandler = { [listener] state in
-                switch state {
-                    case .ready:
-                        readyContinuation.yield(listener.port?.rawValue ?? 0)
-                        readyContinuation.finish()
-                    case let .failed(error):
-                        readyContinuation.finish(throwing: error)
-                    default:
-                        break
-                }
-            }
-            listener.newConnectionHandler = { [weak self] connection in
-                self?.accept(connection)
-            }
-            listener.start(queue: queue)
-
-            for try await port in ready {
-                url = try #require(URL(string: "ws://127.0.0.1:\(port)/socket"))
             }
         }
 
         func stop() {
-            listener.cancel()
-            let connections = state.withLock { $0.connections }
-            connections.forEach { $0.cancel() }
-            handshakesContinuation.finish()
-            closesContinuation.finish()
-            connectedContinuation.finish()
+            server.stop()
+            events.finish()
         }
 
         /// Waits for the request headers of the next accepted handshake.
         func nextHandshakeHeaders() async -> [Header] {
-            for await headers in handshakes {
+            for await headers in events.handshakes {
                 return headers
             }
             return []
@@ -452,7 +446,7 @@
         /// Waits for the next close frame the server receives.
         /// - returns: The close frame, or `nil` when the connection ends without one
         func nextClose() async -> Close? {
-            for await close in closes {
+            for await close in events.closes {
                 return close
             }
             return nil
@@ -461,148 +455,91 @@
         /// Sends a ping on the latest connection and waits for its pong.
         /// - returns: `true` when the pong arrives within five seconds
         func ping() async -> Bool {
-            guard let connection = state.withLock({ $0.connections.last }) else {
+            guard let connection = events.connection.withLock({ $0 }), (try? connection.writeFrame(.ping, payload: Data())) != nil else {
                 return false
             }
-            let (pongs, pongsContinuation) = AsyncStream<Bool>.makeStream()
-            let metadata = NWProtocolWebSocket.Metadata(opcode: .ping)
-            metadata.setPongHandler(queue) { error in
-                pongsContinuation.yield(error == nil)
-                pongsContinuation.finish()
-            }
-            let context = NWConnection.ContentContext(identifier: "ping", metadata: [metadata])
-            connection.send(content: nil, contentContext: context, isComplete: true, completion: .idempotent)
-            let timeout = Task {
-                try await Task.sleep(for: .seconds(5))
-                pongsContinuation.yield(false)
-                pongsContinuation.finish()
-            }
-            defer { timeout.cancel() }
-            for await answered in pongs {
+            return await withTaskGroup(of: Bool.self) { group in
+                group.addTask {
+                    for await _ in self.events.pongs {
+                        return true
+                    }
+                    return false
+                }
+                group.addTask {
+                    try? await Task.sleep(for: .seconds(5))
+                    return false
+                }
+                let answered = await group.next() ?? false
+                group.cancelAll()
                 return answered
             }
-            return false
         }
 
         /// Waits until a client connects.
         func waitForConnection() async {
-            for await _ in connected {
+            for await _ in events.connected {
                 return
             }
         }
 
-        private func accept(_ connection: NWConnection) {
-            state.withLock { $0.connections.append(connection) }
-            connection.start(queue: queue)
-            connectedContinuation.yield()
-
-            switch mode {
-                case .echo:
-                    receive(on: connection)
-                case let .reject(status):
-                    reject(connection, status: status)
-                case .silent:
-                    break
-                case .unresponsive:
-                    acceptIgnoringFrames(connection)
-            }
-        }
-
-        private func acceptIgnoringFrames(_ connection: NWConnection) {
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { content, _, _, _ in
-                let request = content.flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
-                let key = request
-                    .split(separator: "\r\n")
-                    .first { $0.lowercased().hasPrefix("sec-websocket-key:") }
-                    .map { $0.dropFirst("sec-websocket-key:".count).trimmingCharacters(in: .whitespaces) } ?? ""
-                // RFC 6455 section 4.2.2: hash the key with the protocol GUID.
-                let digest = Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))
-                let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    + "Sec-WebSocket-Accept: \(Data(digest).base64EncodedString())\r\n\r\n"
-                connection.send(content: Data(response.utf8), completion: .idempotent)
-            }
-        }
-
-        private func reject(_ connection: NWConnection, status: Int) {
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
-                let response = "HTTP/1.1 \(status) Rejected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
-                    connection.cancel()
-                })
-            }
-        }
-
-        private func receive(on connection: NWConnection) {
-            connection.receiveMessage { [weak self] content, context, _, error in
-                guard let self else {
-                    return
-                }
-                guard error == nil,
-                      let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata else {
+        /// Echoes messages and runs commands until the connection closes.
+        private static func echo(on connection: LoopbackConnection, events: Events) {
+            while true {
+                guard let frame = try? connection.readFrame() else {
                     // The connection ended without a close frame.
-                    closesContinuation.yield(nil)
+                    events.closesContinuation.yield(nil)
                     return
                 }
 
-                switch metadata.opcode {
+                switch frame.opcode {
                     case .close:
-                        closesContinuation.yield(Close(code: metadata.closeCode, reason: content))
+                        events.closesContinuation.yield(Close(code: frame.closeCode, reason: frame.payload.count > 2 ? frame.payload.dropFirst(2) : nil))
+                        try? connection.writeFrame(.close, payload: frame.payload.prefix(2))
                         return
-                    case .text where content.flatMap { String(bytes: $0, encoding: .utf8) } == Self.closeCommand:
-                        sendClose(on: connection)
-                        return
-                    case .text where perform(content.flatMap { String(bytes: $0, encoding: .utf8) } ?? "", on: connection):
+                    case .pong:
+                        events.pongsContinuation.yield()
+                    case .text where perform(String(bytes: frame.payload, encoding: .utf8) ?? "", on: connection):
                         return
                     case .text,
                          .binary:
-                        echo(content ?? Data(), opcode: metadata.opcode, on: connection)
-                    default:
+                        // The client may close before reading a message it cannot take.
+                        try? connection.writeFrame(frame.opcode, payload: frame.payload)
+                    case .ping:
                         break
                 }
-                receive(on: connection)
             }
         }
 
-        private func echo(_ content: Data, opcode: NWProtocolWebSocket.Opcode, on connection: NWConnection) {
-            let metadata = NWProtocolWebSocket.Metadata(opcode: opcode)
-            let context = NWConnection.ContentContext(identifier: "echo", metadata: [metadata])
-            connection.send(content: content, contentContext: context, isComplete: true, completion: .idempotent)
-        }
-
-        /// Performs a parameterized close or burst command.
+        /// Performs a close or burst command.
         /// - returns: `true` when the text was such a command, which closes the connection
-        private func perform(_ text: String, on connection: NWConnection) -> Bool {
-            if text.hasPrefix(Self.closeCommandPrefix) {
-                let arguments = text.dropFirst(Self.closeCommandPrefix.count).split(separator: ":", maxSplits: 1)
-                let code = arguments.first.flatMap { UInt16($0) } ?? 1000
-                let reason = arguments.dropFirst().first.map { Data($0.utf8) }
-                sendClose(
-                    code: NWProtocolWebSocket.CloseCode.Defined(rawValue: code).map { .protocolCode($0) } ?? .applicationCode(code),
-                    reason: reason,
-                    on: connection
-                )
+        private static func perform(_ text: String, on connection: LoopbackConnection) -> Bool {
+            if text == closeCommand {
+                close(code: serverCloseCode, reason: "", on: connection)
                 return true
             }
-            if text.hasPrefix(Self.burstCommandPrefix) {
-                let count = Int(text.dropFirst(Self.burstCommandPrefix.count)) ?? 0
+            if text.hasPrefix(closeCommandPrefix) {
+                let arguments = text.dropFirst(closeCommandPrefix.count).split(separator: ":", maxSplits: 1)
+                let code = arguments.first.flatMap { UInt16($0) } ?? 1000
+                close(code: code, reason: arguments.dropFirst().first.map(String.init) ?? "", on: connection)
+                return true
+            }
+            if text.hasPrefix(burstCommandPrefix) {
+                let count = Int(text.dropFirst(burstCommandPrefix.count)) ?? 0
                 for index in 1 ... max(count, 1) {
-                    echo(Data("\(index)".utf8), opcode: .text, on: connection)
+                    try? connection.writeText("\(index)")
                 }
-                sendClose(code: .protocolCode(.normalClosure), reason: nil, on: connection)
+                close(code: 1000, reason: "", on: connection)
                 return true
             }
             return false
         }
 
-        private func sendClose(on connection: NWConnection) {
-            sendClose(code: .applicationCode(UInt16(Self.serverCloseCode?.rawValue ?? 4000)), reason: nil, on: connection)
-        }
-
-        private func sendClose(code: NWProtocolWebSocket.CloseCode, reason: Data?, on connection: NWConnection) {
-            let metadata = NWProtocolWebSocket.Metadata(opcode: .close)
-            metadata.closeCode = code
-            let context = NWConnection.ContentContext(identifier: "close", metadata: [metadata])
-            connection.send(content: reason, contentContext: context, isComplete: true, completion: .idempotent)
+        /// Sends a close frame and waits for the client's answer.
+        private static func close(code: UInt16, reason: String, on connection: LoopbackConnection) {
+            guard (try? connection.writeClose(code: code, reason: reason)) != nil else {
+                return
+            }
+            while let frame = try? connection.readFrame(), frame.opcode != .close {}
         }
     }
 

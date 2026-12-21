@@ -1,0 +1,610 @@
+#if os(Linux)
+    import Foundation
+    import FoundationNetworking
+    import NIOCore
+    import NIOHTTP1
+    import NIOPosix
+    import NIOSSL
+    import NIOWebSocket
+    import Synchronization
+
+    /// The WebSocket client behind ``WebSocketConnection`` on Linux.
+    ///
+    /// FoundationNetworking delegates WebSockets to libcurl, which most distributions build
+    /// without WebSocket support, so Linux uses a SwiftNIO client with the same behavior as
+    /// `URLSessionWebSocketTask` on Apple platforms.
+    ///
+    /// Thread Safety: the channel handlers run on the channel's event loop, and the state they
+    /// share with the calling tasks is protected by a mutex.
+    final class NIOWebSocketClient: Sendable {
+        /// The largest message the client receives, the same as `URLSessionWebSocketTask`.
+        private static let maximumMessageSize = 1 << 20
+
+        /// How long a local close waits for the server's close frame before closing the connection.
+        private static let closeTimeout = TimeAmount.seconds(5)
+
+        private static let tlsContext = Result { try NIOSSLContext(configuration: .makeClientConfiguration()) }
+
+        private let channel: any Channel
+        private let inbox: Inbox
+
+        private init(channel: any Channel, inbox: Inbox) {
+            self.channel = channel
+            self.inbox = inbox
+        }
+
+        var closeCode: URLSessionWebSocketTask.CloseCode? {
+            inbox.state.withLock { $0.closeCode }
+        }
+
+        var closeReason: Data? {
+            inbox.state.withLock { $0.closeReason }
+        }
+
+        func send(_ message: WebSocketConnection.Message) async throws {
+            guard inbox.isOpen else {
+                throw POSIXError(.ENOTCONN)
+            }
+
+            let frame = switch message {
+                case let .text(text):
+                    WebSocketFrame(fin: true, opcode: .text, maskKey: .random(), data: ByteBuffer(string: text))
+                case let .data(data):
+                    WebSocketFrame(fin: true, opcode: .binary, maskKey: .random(), data: ByteBuffer(bytes: data))
+            }
+            do {
+                try await channel.writeAndFlush(frame)
+            } catch {
+                throw POSIXError(.ENOTCONN)
+            }
+        }
+
+        func ping() async throws {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let isOpen = inbox.state.withLock { state in
+                    guard state.isOpen else {
+                        return false
+                    }
+                    state.pings.append(continuation)
+                    return true
+                }
+                guard isOpen else {
+                    continuation.resume(throwing: POSIXError(.ENOTCONN))
+                    return
+                }
+                // A failed write closes the channel, which fails the pending pings.
+                channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .ping, maskKey: .random(), data: ByteBuffer()), promise: nil)
+            }
+        }
+
+        /// Sends a close frame, ends iteration, and closes the connection once the server answers.
+        func close(code: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+            guard let sendsFrame = inbox.closeLocally(code: code, reason: reason) else {
+                return
+            }
+            guard sendsFrame else {
+                channel.close(promise: nil)
+                return
+            }
+
+            var data = ByteBuffer()
+            if code != .invalid {
+                data.writeInteger(UInt16(truncatingIfNeeded: code.rawValue))
+                if let reason {
+                    data.writeBytes(reason)
+                }
+            }
+            channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: data), promise: nil)
+            let channel = channel
+            channel.eventLoop.scheduleTask(in: Self.closeTimeout) {
+                channel.close(promise: nil)
+            }
+        }
+
+        func receive() async throws -> WebSocketConnection.Message? {
+            let message = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    inbox.receive(continuation)
+                }
+            } onCancel: {
+                close(code: .goingAway, reason: nil)
+            }
+            if message == nil, Task.isCancelled {
+                throw CancellationError()
+            }
+            return message
+        }
+    }
+
+    // MARK: - Handshake
+
+    extension NIOWebSocketClient {
+
+        /// Connects and waits for the server to accept the WebSocket handshake.
+        ///
+        /// - parameter request: The request, with a `ws`, `wss`, `http` or `https` URL
+        /// - parameter configuration: The configuration of the session that opens the connection.
+        ///   It provides the additional headers and the request timeout.
+        /// - throws: `ApiError.invalidStatusCode` for a status other than `101`, `URLError.cancelled`
+        ///   when the calling task is cancelled, `URLError.timedOut` when the handshake outlasts the
+        ///   request timeout, or another `URLError` for the transport failure.
+        static func connect(_ request: URLRequest, configuration: URLSessionConfiguration) async throws -> NIOWebSocketClient {
+            let endpoint = try Endpoint(request)
+            // Capped at a day, so that a huge interval still converts to nanoseconds.
+            let seconds = min(request.timeoutInterval, configuration.timeoutIntervalForRequest, 86400)
+            let timeout = TimeAmount.nanoseconds(Int64(max(seconds, 0) * 1_000_000_000))
+            let head = HTTPRequestHead(
+                version: .http1_1,
+                method: .GET,
+                uri: endpoint.target,
+                headers: handshakeHeaders(request, configuration: configuration, endpoint: endpoint)
+            )
+            let inbox = Inbox()
+            let abort = HandshakeAbort()
+
+            try Task.checkCancellation(or: URLError(.cancelled))
+            let (channel, upgrade): (any Channel, EventLoopFuture<UpgradeResult>)
+            do {
+                (channel, upgrade) = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+                    .connectTimeout(timeout)
+                    .connect(host: endpoint.host, port: endpoint.port) { channel in
+                        channel.eventLoop.makeCompletedFuture {
+                            try (channel, configure(channel, endpoint: endpoint, head: head, inbox: inbox))
+                        }
+                    }
+            } catch {
+                throw transportError(error)
+            }
+
+            let timer = channel.eventLoop.scheduleTask(in: timeout) {
+                abort.abort(.timedOut, channel: channel)
+            }
+            defer { timer.cancel() }
+
+            do {
+                try Task.checkCancellation(or: URLError(.cancelled))
+                let result = try await withTaskCancellationHandler {
+                    try await upgrade.get()
+                } onCancel: {
+                    abort.abort(.cancelled, channel: channel)
+                }
+                switch result {
+                    case .upgraded:
+                        return NIOWebSocketClient(channel: channel, inbox: inbox)
+                    case let .rejected(response):
+                        let head = try await response.get()
+                        throw ApiError.invalidStatusCode(Int(head.status.code), ApiResponse(data: nil, response: httpResponse(head, url: endpoint.url)))
+                }
+            } catch {
+                channel.close(promise: nil)
+                if let code = abort.reason {
+                    throw URLError(code)
+                }
+                if error is ApiError || error is URLError {
+                    throw error
+                }
+                throw error is NIOHTTPClientUpgradeError ? URLError(.badServerResponse) : transportError(error)
+            }
+        }
+
+        private enum UpgradeResult: Sendable {
+            case upgraded
+
+            /// The server answered with another status. The future gives its response head.
+            case rejected(EventLoopFuture<HTTPResponseHead>)
+        }
+
+        private static func configure(
+            _ channel: any Channel,
+            endpoint: Endpoint,
+            head: HTTPRequestHead,
+            inbox: Inbox
+        ) throws -> EventLoopFuture<UpgradeResult> {
+            let pipeline = channel.pipeline.syncOperations
+            if endpoint.usesTLS {
+                let serverHostname = (try? SocketAddress(ipAddress: endpoint.host, port: 0)) == nil ? endpoint.host : nil
+                try pipeline.addHandler(NIOSSLClientHandler(context: tlsContext.get(), serverHostname: serverHostname))
+            }
+
+            // `FrameHandler` answers protocol errors itself: `WebSocketProtocolErrorHandler` can
+            // close the channel before it forwards the error, which hides why the connection ended.
+            let upgrader = NIOTypedWebSocketClientUpgrader<UpgradeResult>(
+                maxFrameSize: maximumMessageSize,
+                enableAutomaticErrorHandling: false
+            ) { channel, _ in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandlers(
+                        NIOWebSocketFrameAggregator(
+                            minNonFinalFragmentSize: 0,
+                            maxAccumulatedFrameCount: .max,
+                            maxAccumulatedFrameSize: maximumMessageSize
+                        ),
+                        FrameHandler(inbox: inbox)
+                    )
+                    return .upgraded
+                }
+            }
+            let upgradeConfiguration = NIOTypedHTTPClientUpgradeConfiguration<UpgradeResult>(
+                upgradeRequestHead: head,
+                upgraders: [upgrader]
+            ) { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    let recorder = ResponseHeadRecorder(promise: channel.eventLoop.makePromise())
+                    try channel.pipeline.syncOperations.addHandler(recorder)
+                    return .rejected(recorder.promise.futureResult)
+                }
+            }
+            var configuration = NIOUpgradableHTTPClientPipelineConfiguration(upgradeConfiguration: upgradeConfiguration)
+            // Frames the server sends right after its `101` response belong to the WebSocket.
+            configuration.leftOverBytesStrategy = .forwardBytes
+            return try pipeline.configureUpgradableHTTPClientPipeline(configuration: configuration)
+        }
+
+        /// The session's additional headers and the request's headers, without the ones the handshake sets.
+        private static func handshakeHeaders(_ request: URLRequest, configuration: URLSessionConfiguration, endpoint: Endpoint) -> HTTPHeaders {
+            var fields: [String: (name: String, value: String)] = [:]
+            for case let (name as String, value) in configuration.httpAdditionalHeaders ?? [:] {
+                fields[name.lowercased()] = (name, "\(value)")
+            }
+            for (name, value) in request.allHTTPHeaderFields ?? [:] {
+                fields[name.lowercased()] = (name, value)
+            }
+
+            var headers = HTTPHeaders([("Host", endpoint.hostHeader)])
+            for (key, field) in fields.sorted(by: { $0.key < $1.key }) where !reservedHeaders.contains(key) && !key.hasPrefix("sec-websocket-") {
+                headers.add(name: field.name, value: field.value)
+            }
+            return headers
+        }
+
+        private static let reservedHeaders: Set<String> = ["host", "upgrade", "connection", "content-length", "transfer-encoding"]
+
+        private static func httpResponse(_ head: HTTPResponseHead, url: URL) -> HTTPURLResponse? {
+            var fields: [String: String] = [:]
+            for (name, value) in head.headers {
+                fields[name] = fields[name].map { "\($0), \(value)" } ?? value
+            }
+            return HTTPURLResponse(url: url, statusCode: Int(head.status.code), httpVersion: "HTTP/1.1", headerFields: fields)
+        }
+
+        /// Maps a SwiftNIO connection error to the `URLError` `URLSession` reports for it.
+        private static func transportError(_ error: any Error) -> any Error {
+            switch error {
+                case is URLError,
+                     is CancellationError:
+                    error
+                case let error as NIOConnectionError where error.connectionErrors.isEmpty:
+                    URLError(.cannotFindHost)
+                case is NIOConnectionError:
+                    URLError(.cannotConnectToHost)
+                case ChannelError.connectTimeout:
+                    URLError(.timedOut)
+                case is NIOSSLError,
+                     is BoringSSLError,
+                     is NIOSSLExtraError:
+                    URLError(.secureConnectionFailed)
+                default:
+                    URLError(.networkConnectionLost)
+            }
+        }
+    }
+
+    /// The connection details of a WebSocket URL.
+    private struct Endpoint {
+        let url: URL
+        let host: String
+        let port: Int
+        let usesTLS: Bool
+
+        /// The request target: the percent-encoded path and query.
+        let target: String
+
+        var hostHeader: String {
+            let host = host.contains(":") ? "[\(host)]" : host
+            return port == (usesTLS ? 443 : 80) ? host : "\(host):\(port)"
+        }
+
+        init(_ request: URLRequest) throws {
+            guard let url = request.url,
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+                  let host = components.host, !host.isEmpty else {
+                throw URLError(.badURL)
+            }
+
+            switch components.scheme?.lowercased() {
+                case "ws",
+                     "http":
+                    usesTLS = false
+                case "wss",
+                     "https":
+                    usesTLS = true
+                default:
+                    throw URLError(.unsupportedURL)
+            }
+            self.url = url
+            self.host = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+            port = components.port ?? (usesTLS ? 443 : 80)
+            let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
+            target = components.percentEncodedQuery.map { "\(path)?\($0)" } ?? path
+        }
+    }
+
+    /// Records why the client gave up on a handshake, and closes its channel once.
+    private final class HandshakeAbort: Sendable {
+        private let code = Mutex<URLError.Code?>(nil)
+
+        var reason: URLError.Code? {
+            code.withLock { $0 }
+        }
+
+        func abort(_ reason: URLError.Code, channel: any Channel) {
+            let isFirst = code.withLock { code in
+                guard code == nil else {
+                    return false
+                }
+                code = reason
+                return true
+            }
+            if isFirst {
+                channel.close(promise: nil)
+            }
+        }
+    }
+
+    /// Captures the head of a response that declines the upgrade, then closes the channel.
+    private final class ResponseHeadRecorder: ChannelInboundHandler, RemovableChannelHandler {
+        typealias InboundIn = HTTPClientResponsePart
+
+        let promise: EventLoopPromise<HTTPResponseHead>
+
+        init(promise: EventLoopPromise<HTTPResponseHead>) {
+            self.promise = promise
+        }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            if case let .head(head) = unwrapInboundIn(data) {
+                promise.succeed(head)
+                context.close(promise: nil)
+            }
+        }
+
+        func errorCaught(context: ChannelHandlerContext, error _: any Error) {
+            context.close(promise: nil)
+        }
+
+        func handlerRemoved(context _: ChannelHandlerContext) {
+            promise.fail(URLError(.networkConnectionLost))
+        }
+    }
+
+    // MARK: - Connection state
+
+    /// The state the frame handler shares with the tasks that use the connection.
+    private final class Inbox: Sendable {
+        struct State {
+            var messages: [WebSocketConnection.Message] = []
+            var receiver: CheckedContinuation<WebSocketConnection.Message?, any Error>?
+            var pings: [CheckedContinuation<Void, any Error>] = []
+
+            /// How the connection ended, once a close frame arrived or the connection failed.
+            var ending: Result<Void, any Error>?
+            var isClosedLocally = false
+            var closeCode: URLSessionWebSocketTask.CloseCode?
+            var closeReason: Data?
+
+            var isOpen: Bool {
+                ending == nil && !isClosedLocally
+            }
+
+            mutating func takeWaiters() -> (CheckedContinuation<WebSocketConnection.Message?, any Error>?, [CheckedContinuation<Void, any Error>]) {
+                defer {
+                    receiver = nil
+                    pings = []
+                }
+                return (receiver, pings)
+            }
+        }
+
+        let state = Mutex(State())
+
+        var isOpen: Bool {
+            state.withLock { $0.isOpen }
+        }
+
+        func receive(_ continuation: CheckedContinuation<WebSocketConnection.Message?, any Error>) {
+            let result: Result<WebSocketConnection.Message?, any Error>? = state.withLock { state in
+                if state.isClosedLocally {
+                    return .success(nil)
+                }
+                if !state.messages.isEmpty {
+                    return .success(state.messages.removeFirst())
+                }
+                switch state.ending {
+                    case .success:
+                        return .success(nil)
+                    case let .failure(error):
+                        return .failure(error)
+                    case nil:
+                        state.receiver = continuation
+                        return nil
+                }
+            }
+            if let result {
+                continuation.resume(with: result)
+            }
+        }
+
+        func deliver(_ message: WebSocketConnection.Message) {
+            let receiver = state.withLock { state in
+                guard let receiver = state.receiver else {
+                    state.messages.append(message)
+                    return nil as CheckedContinuation<WebSocketConnection.Message?, any Error>?
+                }
+                state.receiver = nil
+                return receiver
+            }
+            receiver?.resume(returning: message)
+        }
+
+        func receivePong() {
+            let ping = state.withLock { state in
+                state.pings.isEmpty ? nil : state.pings.removeFirst()
+            }
+            ping?.resume()
+        }
+
+        /// Records the server's close frame.
+        /// - returns: Whether the client answers with its own close frame, which it does unless it closed first.
+        func receiveClose(code: URLSessionWebSocketTask.CloseCode, reason: Data?) -> Bool {
+            let (isAnswer, receiver, pings) = state.withLock { state in
+                if state.closeCode == nil {
+                    state.closeCode = code
+                    state.closeReason = reason
+                }
+                let isAnswer = state.isClosedLocally
+                if state.ending == nil {
+                    state.ending = .success(())
+                }
+                let (receiver, pings) = state.takeWaiters()
+                return (isAnswer, receiver, pings)
+            }
+            receiver?.resume(returning: nil)
+            for ping in pings {
+                ping.resume(throwing: POSIXError(.ENOTCONN))
+            }
+            return !isAnswer
+        }
+
+        /// Records a local close.
+        /// - returns: `nil` when the client already closed, otherwise whether it still sends a close frame.
+        func closeLocally(code: URLSessionWebSocketTask.CloseCode, reason: Data?) -> Bool? {
+            let (sendsFrame, receiver, pings) = state.withLock { state in
+                guard !state.isClosedLocally else {
+                    return (nil as Bool?, nil as CheckedContinuation<WebSocketConnection.Message?, any Error>?, [CheckedContinuation<Void, any Error>]())
+                }
+                state.isClosedLocally = true
+                let sendsFrame = state.ending == nil
+                if sendsFrame {
+                    state.closeCode = code
+                    state.closeReason = reason
+                }
+                let (receiver, pings) = state.takeWaiters()
+                return (sendsFrame, receiver, pings)
+            }
+            receiver?.resume(returning: nil)
+            for ping in pings {
+                ping.resume(throwing: POSIXError(.ENOTCONN))
+            }
+            return sendsFrame
+        }
+
+        func fail(_ error: any Error) {
+            let (receiver, pings) = state.withLock { state in
+                if state.ending == nil {
+                    state.ending = .failure(error)
+                }
+                return state.takeWaiters()
+            }
+            receiver?.resume(throwing: error)
+            for ping in pings {
+                ping.resume(throwing: error)
+            }
+        }
+    }
+
+    // MARK: - Frames
+
+    /// Delivers the messages, answers pings and close frames, and reports failures.
+    private final class FrameHandler: ChannelInboundHandler, RemovableChannelHandler {
+        typealias InboundIn = WebSocketFrame
+        typealias OutboundOut = WebSocketFrame
+
+        private let inbox: Inbox
+
+        init(inbox: Inbox) {
+            self.inbox = inbox
+        }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            let frame = unwrapInboundIn(data)
+            switch frame.opcode {
+                case .text:
+                    inbox.deliver(.text(String(buffer: frame.unmaskedData)))
+                case .binary:
+                    inbox.deliver(.data(Data(frame.unmaskedData.readableBytesView)))
+                case .ping:
+                    let pong = WebSocketFrame(fin: true, opcode: .pong, maskKey: .random(), data: frame.unmaskedData)
+                    context.writeAndFlush(wrapOutboundOut(pong), promise: nil)
+                case .pong:
+                    inbox.receivePong()
+                case .connectionClose:
+                    receiveClose(frame, context: context)
+                default:
+                    break
+            }
+        }
+
+        func errorCaught(context: ChannelHandlerContext, error: any Error) {
+            // Record the error first: closing the channel reports a lost connection.
+            switch error {
+                case NIOWebSocketError.invalidFrameLength,
+                     NIOWebSocketFrameAggregator.Error.accumulatedFrameSizeIsTooLarge:
+                    inbox.fail(POSIXError(.EMSGSIZE))
+                    sendCloseAndClose(code: .messageTooLarge, context: context)
+                case is NIOWebSocketError,
+                     is NIOWebSocketFrameAggregator.Error:
+                    inbox.fail(URLError(.badServerResponse))
+                    sendCloseAndClose(code: .protocolError, context: context)
+                default:
+                    inbox.fail(URLError(.networkConnectionLost))
+                    context.close(promise: nil)
+            }
+        }
+
+        func channelInactive(context: ChannelHandlerContext) {
+            inbox.fail(URLError(.networkConnectionLost))
+            context.fireChannelInactive()
+        }
+
+        private func receiveClose(_ frame: WebSocketFrame, context: ChannelHandlerContext) {
+            var data = frame.unmaskedData
+            let code = data.readInteger(as: UInt16.self)
+            let reason = data.readableBytes > 0 ? Data(data.readableBytesView) : nil
+            let closeCode: URLSessionWebSocketTask.CloseCode = code.map {
+                // `URLSessionWebSocketTask.CloseCode` is a closed enum on Linux, like in
+                // FoundationNetworking, which also reports codes it does not name this way.
+                URLSessionWebSocketTask.CloseCode(rawValue: Int($0)) ?? .unsupportedData
+            } ?? .noStatusReceived
+
+            guard inbox.receiveClose(code: closeCode, reason: reason) else {
+                context.close(promise: nil)
+                return
+            }
+            var answer = ByteBuffer()
+            if let code {
+                answer.writeInteger(code)
+            }
+            let frame = WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: answer)
+            context.writeAndFlush(wrapOutboundOut(frame)).whenComplete { [channel = context.channel] _ in
+                channel.close(promise: nil)
+            }
+        }
+
+        private func sendCloseAndClose(code: WebSocketErrorCode, context: ChannelHandlerContext) {
+            var data = ByteBuffer()
+            data.write(webSocketErrorCode: code)
+            let frame = WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: data)
+            context.writeAndFlush(wrapOutboundOut(frame)).whenComplete { [channel = context.channel] _ in
+                channel.close(promise: nil)
+            }
+        }
+    }
+
+    private extension Task where Success == Never, Failure == Never {
+        static func checkCancellation(or error: some Error) throws {
+            if isCancelled {
+                throw error
+            }
+        }
+    }
+#endif

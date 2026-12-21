@@ -1,9 +1,13 @@
-// watchOS restricts Network.framework listeners, so these loopback tests run on the other platforms.
-#if canImport(Combine) && canImport(Network) && !os(watchOS)
-    import Combine
-    import CryptoKit
+// watchOS restricts listening sockets, so these loopback tests run on the other platforms.
+#if !os(watchOS)
+    #if canImport(Combine)
+        import Combine
+    #endif
     import Foundation
-    import Network
+    #if canImport(FoundationNetworking)
+        import FoundationNetworking
+    #endif
+    import LoopbackTestSupport
     import RoundTrip
     @testable import RoundTripREST
     import Synchronization
@@ -83,31 +87,44 @@
             #expect(await refresher.failedTokens.isEmpty)
         }
 
-        @Test func rejectedHandshakePreservesHeadersAndPublishesError() async throws {
+        @Test func rejectedHandshakePreservesHeaders() async throws {
             let server = try await HandshakeServer.start { _ in
                 .reject(status: 403, headers: ["X-Request-ID": "request-123"])
             }
             defer { server.stop() }
             let service = NetworkService()
             defer { service.invalidate() }
-            let subject = PassthroughSubject<ApiError, Never>()
-            var published: [ApiError] = []
-            let cancellable = subject.sink { published.append($0) }
-            defer { cancellable.cancel() }
 
             do {
-                _ = try await client(baseURL: server.baseURL, service: service, errorSubject: subject)
-                    .webSocket(request: SocketRequest())
+                _ = try await client(baseURL: server.baseURL, service: service).webSocket(request: SocketRequest())
                 Issue.record("Opening the socket should have thrown")
             } catch {
                 assertForbidden(error)
             }
-
-            #expect(published.count == 1)
-            if let error = published.first {
-                assertForbidden(error)
-            }
         }
+
+        #if canImport(Combine)
+            @Test func rejectedHandshakePublishesError() async throws {
+                let server = try await HandshakeServer.start { _ in
+                    .reject(status: 403, headers: ["X-Request-ID": "request-123"])
+                }
+                defer { server.stop() }
+                let service = NetworkService()
+                defer { service.invalidate() }
+                let subject = PassthroughSubject<ApiError, Never>()
+                var published: [ApiError] = []
+                let cancellable = subject.sink { published.append($0) }
+                defer { cancellable.cancel() }
+
+                _ = try? await client(baseURL: server.baseURL, service: service, errorSubject: subject)
+                    .webSocket(request: SocketRequest())
+
+                #expect(published.count == 1)
+                if let error = published.first {
+                    assertForbidden(error)
+                }
+            }
+        #endif
 
         @Test func customNetworkServiceOpensThroughDefaultImplementation() async throws {
             let server = try await HandshakeServer.start { _ in .accept }
@@ -132,20 +149,35 @@
             #expect(response?.headers["X-Request-ID"] as? String == "request-123", sourceLocation: sourceLocation)
         }
 
-        private func client(
-            baseURL: URL,
-            service: any NetworkServiceProtocol,
-            headers: [String: String] = [:],
-            errorSubject: PassthroughSubject<ApiError, Never> = .init()
-        ) -> RestClient {
-            RestClient(
-                baseURLProvider: SocketBaseURLProvider(baseURL: baseURL),
-                apiKeyProvider: SocketApiKeyProvider(),
-                service: service,
-                headerProvider: SocketHeaderProvider(headers: headers),
-                errorSubject: errorSubject
-            )
-        }
+        #if canImport(Combine)
+            private func client(
+                baseURL: URL,
+                service: any NetworkServiceProtocol,
+                headers: [String: String] = [:],
+                errorSubject: PassthroughSubject<ApiError, Never> = .init()
+            ) -> RestClient {
+                RestClient(
+                    baseURLProvider: SocketBaseURLProvider(baseURL: baseURL),
+                    apiKeyProvider: SocketApiKeyProvider(),
+                    service: service,
+                    headerProvider: SocketHeaderProvider(headers: headers),
+                    errorSubject: errorSubject
+                )
+            }
+        #else
+            private func client(
+                baseURL: URL,
+                service: any NetworkServiceProtocol,
+                headers: [String: String] = [:]
+            ) -> RestClient {
+                RestClient(
+                    baseURLProvider: SocketBaseURLProvider(baseURL: baseURL),
+                    apiKeyProvider: SocketApiKeyProvider(),
+                    service: service,
+                    headerProvider: SocketHeaderProvider(headers: headers)
+                )
+            }
+        #endif
     }
 
     private struct SocketBaseURLProvider: BaseURLProvider { let baseURL: URL? }
@@ -184,7 +216,9 @@
     /// A conformer written before `webSocket(request:)` existed.
     /// The publisher is immutable and the session is safe to use concurrently.
     private final class MinimalSocketNetworkService: NetworkServiceProtocol, @unchecked Sendable {
-        let httpHeaders = Empty<[AnyHashable: Any], Never>().eraseToAnyPublisher()
+        #if canImport(Combine)
+            let httpHeaders = Empty<[AnyHashable: Any], Never>().eraseToAnyPublisher()
+        #endif
         let session = URLSession(configuration: .ephemeral)
 
         func execute(request _: URLRequest) async throws -> ApiResponse {
@@ -213,12 +247,12 @@
     /// A loopback server that answers WebSocket handshakes.
     ///
     /// For each handshake it asks a handler whether to accept it. An accepted connection
-    /// receives one ``greeting`` text message, then the server ignores it. A rejected one gets
-    /// a plain HTTP status.
+    /// receives one ``greeting`` text message, in the same write as the handshake response, then
+    /// the server ignores it. A rejected one gets a plain HTTP status.
     ///
-    /// Thread Safety: Network.framework callbacks run on a private serial queue, and the mutable
-    /// state is protected by a mutex.
-    private final class HandshakeServer: @unchecked Sendable {
+    /// Thread Safety: connections run on server threads, and the recorded requests are protected
+    /// by a mutex.
+    private final class HandshakeServer: Sendable {
         static let greeting = "hello"
 
         enum Reply: Sendable {
@@ -236,126 +270,44 @@
             let headers: [String: String]
         }
 
-        private struct State {
-            var requests: [Request] = []
-            var connections: [NWConnection] = []
-            var port: UInt16 = 0
+        /// The requests the server received, shared with its connection handler.
+        private final class Log: Sendable {
+            let requests = Mutex<[Request]>([])
         }
 
-        private let listener: NWListener
-        private let queue = DispatchQueue(label: "websocket-handshake-server")
-        private let state = Mutex(State())
-        private let handler: @Sendable (Request) -> Reply
+        private let server: LoopbackServer
+        private let log = Log()
 
         /// The server address with an `/api` path, as a REST base URL.
         var baseURL: URL {
-            let port = state.withLock { $0.port }
-            // swiftlint:disable:next force_unwrapping
-            return URL(string: "http://127.0.0.1:\(port)/api")!
+            server.url("/api")
         }
 
         var requests: [Request] {
-            state.withLock { $0.requests }
+            log.requests.withLock { $0 }
         }
 
         static func start(handler: @escaping @Sendable (Request) -> Reply) async throws -> HandshakeServer {
-            let server = try HandshakeServer(handler: handler)
-            try await server.listen()
-            return server
+            try HandshakeServer(handler: handler)
         }
 
         private init(handler: @escaping @Sendable (Request) -> Reply) throws {
-            self.handler = handler
-            listener = try NWListener(using: .tcp, on: .any)
-        }
-
-        private func listen() async throws {
-            let (ready, readyContinuation) = AsyncThrowingStream<UInt16, any Error>.makeStream()
-            listener.stateUpdateHandler = { [listener] state in
-                switch state {
-                    case .ready:
-                        readyContinuation.yield(listener.port?.rawValue ?? 0)
-                        readyContinuation.finish()
-                    case let .failed(error):
-                        readyContinuation.finish(throwing: error)
-                    default:
-                        break
+            let log = log
+            server = try LoopbackServer.start { loopbackRequest, connection in
+                let request = Request(path: loopbackRequest.path, headers: loopbackRequest.headers)
+                log.requests.withLock { $0.append(request) }
+                switch handler(request) {
+                    case .accept:
+                        try connection.acceptWebSocket(loopbackRequest, greeting: Self.greeting)
+                        connection.waitForClose()
+                    case let .reject(status, headers):
+                        try connection.respond(status: status, headers: headers)
                 }
-            }
-            listener.newConnectionHandler = { [weak self] connection in
-                self?.accept(connection)
-            }
-            listener.start(queue: queue)
-
-            for try await port in ready {
-                state.withLock { $0.port = port }
             }
         }
 
         func stop() {
-            listener.cancel()
-            let connections = state.withLock { $0.connections }
-            connections.forEach { $0.cancel() }
-        }
-
-        private func accept(_ connection: NWConnection) {
-            state.withLock { $0.connections.append(connection) }
-            connection.start(queue: queue)
-            readHead(on: connection, buffer: Data())
-        }
-
-        /// Reads until the end of the request headers, then answers.
-        private func readHead(on connection: NWConnection, buffer: Data) {
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] content, _, isComplete, error in
-                guard let self, error == nil else {
-                    return
-                }
-                let buffer = buffer + (content ?? Data())
-                guard let head = String(bytes: buffer, encoding: .utf8), head.contains("\r\n\r\n") else {
-                    if !isComplete {
-                        readHead(on: connection, buffer: buffer)
-                    }
-                    return
-                }
-                answer(Self.parse(head), on: connection)
-            }
-        }
-
-        private func answer(_ request: Request, on connection: NWConnection) {
-            state.withLock { $0.requests.append(request) }
-
-            switch handler(request) {
-                case .accept:
-                    let key = request.headers["sec-websocket-key"] ?? ""
-                    // RFC 6455 section 4.2.2: hash the key with the protocol GUID.
-                    let digest = Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))
-                    let head = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                        + "Sec-WebSocket-Accept: \(Data(digest).base64EncodedString())\r\n\r\n"
-                    // An unmasked final text frame whose payload is shorter than 126 bytes.
-                    let payload = Data(Self.greeting.utf8)
-                    let frame = Data([0x81, UInt8(payload.count)]) + payload
-                    connection.send(content: Data(head.utf8) + frame, completion: .idempotent)
-                case let .reject(status, headers):
-                    let fields = headers.map { "\($0.key): \($0.value)\r\n" }.joined()
-                    let head = "HTTP/1.1 \(status) Rejected\r\n\(fields)Content-Length: 0\r\nConnection: close\r\n\r\n"
-                    connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in
-                        connection.cancel()
-                    })
-            }
-        }
-
-        private static func parse(_ head: String) -> Request {
-            let lines = head.components(separatedBy: "\r\n")
-            let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
-            var headers: [String: String] = [:]
-            for line in lines.dropFirst() {
-                guard let separator = line.firstIndex(of: ":") else {
-                    continue
-                }
-                let name = line[..<separator].lowercased()
-                headers[name] = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
-            }
-            return Request(path: path, headers: headers)
+            server.stop()
         }
     }
 

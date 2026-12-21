@@ -46,9 +46,9 @@ public struct ServerSentEvents: AsyncSequence {
 
     package static let mimeType = "text/event-stream"
 
-    private let bytes: URLSession.AsyncBytes
+    private let bytes: ResponseBodyBytes
 
-    init(bytes: URLSession.AsyncBytes) {
+    init(bytes: ResponseBodyBytes) {
         self.bytes = bytes
     }
 
@@ -73,7 +73,7 @@ public struct ServerSentEvents: AsyncSequence {
     ///   the response is not `text/event-stream`, or the transfer error mapped to an `ApiError`
     ///   while reading a rejected body.
     package init(
-        bytes: URLSession.AsyncBytes,
+        bytes: ResponseBodyBytes,
         response: URLResponse,
         isValidStatus: (Int) -> Bool,
         invalidStatusError: InvalidStatusError
@@ -102,7 +102,7 @@ public struct ServerSentEvents: AsyncSequence {
         self.init(bytes: bytes)
     }
 
-    private static func readToEnd(_ bytes: URLSession.AsyncBytes) async throws -> Data {
+    private static func readToEnd(_ bytes: ResponseBodyBytes) async throws -> Data {
         defer {
             bytes.task.cancel()
         }
@@ -123,11 +123,11 @@ public struct ServerSentEvents: AsyncSequence {
 
     /// Iterates the events of a stream.
     public struct AsyncIterator: AsyncIteratorProtocol {
-        private var bytes: URLSession.AsyncBytes.AsyncIterator
+        private var bytes: ResponseBodyBytes.AsyncIterator
         private let task: URLSessionDataTask
         private var parser = ServerSentEventParser()
 
-        init(bytes: URLSession.AsyncBytes.AsyncIterator, task: URLSessionDataTask) {
+        init(bytes: ResponseBodyBytes.AsyncIterator, task: URLSessionDataTask) {
             self.bytes = bytes
             self.task = task
         }
@@ -172,7 +172,7 @@ public extension HttpClient {
         var request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
         request.setValue(ServerSentEvents.mimeType, forHTTPHeaderField: "Accept")
 
-        let (bytes, response) = try await currentSession().bytes(for: request)
+        let (bytes, response) = try await currentSession().responseBodyBytes(for: request)
         return try await ServerSentEvents(
             bytes: bytes,
             response: response,

@@ -29,60 +29,95 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         case data(Data)
     }
 
-    private let task: URLSessionWebSocketTask
-    private let isClosedLocally = Mutex(false)
+    #if os(Linux)
+        private let client: NIOWebSocketClient
 
-    init(task: URLSessionWebSocketTask) {
-        self.task = task
-    }
+        init(client: NIOWebSocketClient) {
+            self.client = client
+        }
 
-    deinit {
-        task.cancel(with: .goingAway, reason: nil)
-    }
+        deinit {
+            client.close(code: .goingAway, reason: nil)
+        }
+    #else
+        private let task: URLSessionWebSocketTask
+        private let isClosedLocally = Mutex(false)
+
+        init(task: URLSessionWebSocketTask) {
+            self.task = task
+        }
+
+        deinit {
+            task.cancel(with: .goingAway, reason: nil)
+        }
+    #endif
 
     /// The code of the close frame that ended the connection, or `nil` while none was exchanged.
+    ///
+    /// On Linux, a code that `URLSessionWebSocketTask.CloseCode` does not name, such as an
+    /// application code from 4000 to 4999, is reported as `unsupportedData`.
     public var closeCode: URLSessionWebSocketTask.CloseCode? {
-        let code = task.closeCode
-        return code == .invalid ? nil : code
+        #if os(Linux)
+            client.closeCode
+        #else
+            let code = task.closeCode
+            return code == .invalid ? nil : code
+        #endif
     }
 
     /// The reason of the close frame that ended the connection, if it had one.
     public var closeReason: Data? {
-        task.closeReason
+        #if os(Linux)
+            client.closeReason
+        #else
+            task.closeReason
+        #endif
     }
 
     /// Sends a message.
     /// - parameter message: The message
     /// - throws: The transport error, including when the connection is closed.
     public func send(_ message: Message) async throws {
-        switch message {
-            case let .text(text):
-                try await task.send(.string(text))
-            case let .data(data):
-                try await task.send(.data(data))
-        }
+        #if os(Linux)
+            try await client.send(message)
+        #else
+            switch message {
+                case let .text(text):
+                    try await task.send(.string(text))
+                case let .data(data):
+                    try await task.send(.data(data))
+            }
+        #endif
     }
 
     /// Sends a ping and waits for the server's pong.
     /// - throws: The transport error, including when the connection is closed.
     public func ping() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            task.sendPing { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
+        #if os(Linux)
+            try await client.ping()
+        #else
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                task.sendPing { error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume()
+                    }
                 }
             }
-        }
+        #endif
     }
 
     /// Closes the connection. Iteration then ends.
     /// - parameter code: The close code sent to the server
     /// - parameter reason: The close reason sent to the server
     public func close(code: URLSessionWebSocketTask.CloseCode = .normalClosure, reason: Data? = nil) {
-        isClosedLocally.withLock { $0 = true }
-        task.cancel(with: code, reason: reason)
+        #if os(Linux)
+            client.close(code: code, reason: reason)
+        #else
+            isClosedLocally.withLock { $0 = true }
+            task.cancel(with: code, reason: reason)
+        #endif
     }
 
     public func makeAsyncIterator() -> AsyncIterator {
@@ -102,44 +137,50 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         }
     }
 
-    private func receive() async throws -> Message? {
-        while true {
-            if isClosed {
-                return nil
-            }
-
-            let message: URLSessionWebSocketTask.Message
-            do {
-                message = try await withTaskCancellationHandler {
-                    try await task.receive()
-                } onCancel: {
-                    task.cancel(with: .goingAway, reason: nil)
-                }
-            } catch {
-                if Task.isCancelled {
-                    throw CancellationError()
-                }
+    #if os(Linux)
+        private func receive() async throws -> Message? {
+            try await client.receive()
+        }
+    #else
+        private func receive() async throws -> Message? {
+            while true {
                 if isClosed {
                     return nil
                 }
-                throw error
-            }
 
-            switch message {
-                case let .string(text):
-                    return .text(text)
-                case let .data(data):
-                    return .data(data)
-                @unknown default:
-                    // WebSocket frames carry text or binary data. Skip any other kind.
-                    continue
+                let message: URLSessionWebSocketTask.Message
+                do {
+                    message = try await withTaskCancellationHandler {
+                        try await task.receive()
+                    } onCancel: {
+                        task.cancel(with: .goingAway, reason: nil)
+                    }
+                } catch {
+                    if Task.isCancelled {
+                        throw CancellationError()
+                    }
+                    if isClosed {
+                        return nil
+                    }
+                    throw error
+                }
+
+                switch message {
+                    case let .string(text):
+                        return .text(text)
+                    case let .data(data):
+                        return .data(data)
+                    @unknown default:
+                        // WebSocket frames carry text or binary data. Skip any other kind.
+                        continue
+                }
             }
         }
-    }
 
-    private var isClosed: Bool {
-        closeCode != nil || isClosedLocally.withLock { $0 }
-    }
+        private var isClosed: Bool {
+            closeCode != nil || isClosedLocally.withLock { $0 }
+        }
+    #endif
 }
 
 public extension HttpClient {
@@ -169,51 +210,63 @@ package extension WebSocketConnection {
     /// - throws: `ApiError.invalidStatusCode` with the response headers for a status other than
     ///   `101`, `URLError.cancelled` when the calling task is cancelled, or the transfer error.
     static func open(_ request: URLRequest, on session: URLSession) async throws -> WebSocketConnection {
-        let task = session.webSocketTask(with: request)
-        let handshake = WebSocketHandshake()
-        task.delegate = handshake
+        #if os(Linux)
+            try await WebSocketConnection(client: NIOWebSocketClient.connect(request, configuration: session.configuration))
+        #else
+            try await openTask(request, on: session)
+        #endif
+    }
+}
 
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                handshake.start(continuation)
-                task.resume()
+#if !os(Linux)
+    private extension WebSocketConnection {
+        static func openTask(_ request: URLRequest, on session: URLSession) async throws -> WebSocketConnection {
+            let task = session.webSocketTask(with: request)
+            let handshake = WebSocketHandshake()
+            task.delegate = handshake
+
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    handshake.start(continuation)
+                    task.resume()
+                }
+            } onCancel: {
+                task.cancel()
             }
-        } onCancel: {
-            task.cancel()
-        }
 
-        return WebSocketConnection(task: task)
-    }
-}
-
-/// Resumes the opening task once, when the handshake succeeds or the task completes first.
-private final class WebSocketHandshake: NSObject, URLSessionWebSocketDelegate, Sendable {
-    private let continuation = Mutex<CheckedContinuation<Void, any Error>?>(nil)
-
-    func start(_ continuation: CheckedContinuation<Void, any Error>) {
-        self.continuation.withLock { $0 = continuation }
-    }
-
-    func urlSession(_: URLSession, webSocketTask _: URLSessionWebSocketTask, didOpenWithProtocol _: String?) {
-        take()?.resume()
-    }
-
-    func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        guard let continuation = take() else {
-            return
-        }
-
-        if let response = task.response as? HTTPURLResponse, response.statusCode != 101 {
-            continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode, ApiResponse(data: nil, response: response)))
-        } else {
-            continuation.resume(throwing: error ?? URLError(.badServerResponse))
+            return WebSocketConnection(task: task)
         }
     }
 
-    private func take() -> CheckedContinuation<Void, any Error>? {
-        continuation.withLock { continuation in
-            defer { continuation = nil }
-            return continuation
+    /// Resumes the opening task once, when the handshake succeeds or the task completes first.
+    private final class WebSocketHandshake: NSObject, URLSessionWebSocketDelegate, Sendable {
+        private let continuation = Mutex<CheckedContinuation<Void, any Error>?>(nil)
+
+        func start(_ continuation: CheckedContinuation<Void, any Error>) {
+            self.continuation.withLock { $0 = continuation }
+        }
+
+        func urlSession(_: URLSession, webSocketTask _: URLSessionWebSocketTask, didOpenWithProtocol _: String?) {
+            take()?.resume()
+        }
+
+        func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            guard let continuation = take() else {
+                return
+            }
+
+            if let response = task.response as? HTTPURLResponse, response.statusCode != 101 {
+                continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode, ApiResponse(data: nil, response: response)))
+            } else {
+                continuation.resume(throwing: error ?? URLError(.badServerResponse))
+            }
+        }
+
+        private func take() -> CheckedContinuation<Void, any Error>? {
+            continuation.withLock { continuation in
+                defer { continuation = nil }
+                return continuation
+            }
         }
     }
-}
+#endif

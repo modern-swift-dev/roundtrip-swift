@@ -184,7 +184,7 @@ public extension MultipartBody {
             }
             input.open()
             defer { input.close() }
-            if let error = input.streamError {
+            if let error = input.currentError {
                 RoundTripSupport.log(error)
                 return self
             }
@@ -199,7 +199,7 @@ public extension MultipartBody {
                 while remainingBytes > 0, !closed, writeError == nil {
                     let count = input.read(baseAddress, maxLength: min(buffer.count, remainingBytes))
                     guard count > 0 else {
-                        writeError = input.streamError ?? CocoaError(.fileReadUnknown)
+                        writeError = input.currentError ?? CocoaError(.fileReadUnknown)
                         return
                     }
                     write(UnsafeBufferPointer(start: baseAddress, count: count))
@@ -359,7 +359,7 @@ public extension MultipartBody {
             while offset < bytes.count {
                 let written = data.write(baseAddress.advanced(by: offset), maxLength: min(65536, bytes.count - offset))
                 guard written > 0 else {
-                    writeError = data.streamError ?? CocoaError(.fileWriteUnknown)
+                    writeError = data.currentError ?? CocoaError(.fileWriteUnknown)
                     return
                 }
                 offset += written
@@ -382,7 +382,7 @@ public extension MultipartBody {
             data.close()
             closed = true
             do {
-                if let error = writeError ?? data.streamError {
+                if let error = writeError ?? data.currentError {
                     throw error
                 }
                 let fileSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(UInt64.init)
@@ -398,5 +398,18 @@ public extension MultipartBody {
                 throw error
             }
         }
+    }
+}
+
+private extension Stream {
+    /// The error that stopped the stream, if any.
+    var currentError: (any Error)? {
+        #if canImport(FoundationNetworking)
+            // swift-corelibs-foundation traps when `streamError` is read from a stream without an error.
+            guard streamStatus == .error else {
+                return nil
+            }
+        #endif
+        return streamError
     }
 }

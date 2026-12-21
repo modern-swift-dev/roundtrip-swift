@@ -21,6 +21,12 @@ let kronosPlatforms: [Platform] = [
     .visionOS
 ]
 
+/// On Linux, swift-nio runs WebSocket connections: FoundationNetworking hands WebSockets to libcurl,
+/// which most distributions build without WebSocket support.
+let webSocketPlatforms: [Platform] = [
+    .linux
+]
+
 let package = Package(
     name: "RoundTrip",
     platforms: [
@@ -46,6 +52,15 @@ let package = Package(
         .package(
             url: "https://github.com/WeTransfer/Mocker.git",
             exact: "3.0.2"
+        ),
+        // `from:` rather than `exact:`, so that apps that also depend on swift-nio resolve one version.
+        .package(
+            url: "https://github.com/apple/swift-nio.git",
+            from: "2.87.0"
+        ),
+        .package(
+            url: "https://github.com/apple/swift-nio-ssl.git",
+            from: "2.35.0"
         )
     ],
     targets: [
@@ -56,7 +71,12 @@ let package = Package(
                     name: "Kronos",
                     package: "Kronos",
                     condition: .when(platforms: kronosPlatforms)
-                )
+                ),
+                .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: webSocketPlatforms)),
+                .product(name: "NIOPosix", package: "swift-nio", condition: .when(platforms: webSocketPlatforms)),
+                .product(name: "NIOHTTP1", package: "swift-nio", condition: .when(platforms: webSocketPlatforms)),
+                .product(name: "NIOWebSocket", package: "swift-nio", condition: .when(platforms: webSocketPlatforms)),
+                .product(name: "NIOSSL", package: "swift-nio-ssl", condition: .when(platforms: webSocketPlatforms))
             ],
             swiftSettings: strictConcurrencySettings
         ),
@@ -65,10 +85,17 @@ let package = Package(
             dependencies: ["RoundTrip"],
             swiftSettings: strictConcurrencySettings
         ),
+        // A loopback HTTP and WebSocket server for the tests. No product exposes it.
+        .target(
+            name: "LoopbackTestSupport",
+            path: "Tests/LoopbackTestSupport",
+            swiftSettings: strictConcurrencySettings
+        ),
         .testTarget(
             name: "RoundTripTests",
             dependencies: [
                 "RoundTrip",
+                "LoopbackTestSupport",
                 .product(
                     name: "Mocker",
                     package: "Mocker",
@@ -81,6 +108,7 @@ let package = Package(
             name: "RoundTripRESTTests",
             dependencies: [
                 "RoundTripREST",
+                "LoopbackTestSupport",
                 .product(
                     name: "Mocker",
                     package: "Mocker",
