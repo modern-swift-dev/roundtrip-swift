@@ -84,6 +84,8 @@
             guard let sendsFrame = inbox.closeLocally(code: code, reason: reason) else {
                 return
             }
+            // A full inbox may have paused reading, and the server's close frame is still to come.
+            channel.read()
             guard sendsFrame else {
                 channel.close(promise: nil)
                 return
@@ -106,7 +108,9 @@
         func receive() async throws -> WebSocketConnection.Message? {
             let message = try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
-                    inbox.receive(continuation)
+                    if inbox.receive(continuation) {
+                        channel.read()
+                    }
                 }
             } onCancel: {
                 close(code: .goingAway, reason: nil)
@@ -386,8 +390,16 @@
 
     /// The state the frame handler shares with the tasks that use the connection.
     private final class Inbox: Sendable {
+        /// How many bytes of messages wait for the consumer before the client stops reading, so that
+        /// the server has to slow down.
+        private static let maximumBufferedSize = 1 << 20
+
         struct State {
-            var messages: [WebSocketConnection.Message] = []
+            var messages = CircularBuffer<WebSocketConnection.Message>()
+            var bufferedSize = 0
+
+            /// Whether the channel wanted to read while the inbox was full.
+            var isReadPaused = false
             var receiver: CheckedContinuation<WebSocketConnection.Message?, any Error>?
             var lastPingID: UInt64 = 0
             var pings: [(id: UInt64, handler: PongHandler)] = []
@@ -400,6 +412,21 @@
 
             var isOpen: Bool {
                 ending == nil && !isClosedLocally
+            }
+
+            var isFull: Bool {
+                bufferedSize >= Inbox.maximumBufferedSize
+            }
+
+            mutating func append(_ message: WebSocketConnection.Message) {
+                messages.append(message)
+                bufferedSize += message.bufferedSize
+            }
+
+            mutating func popFirst() -> WebSocketConnection.Message? {
+                let message = messages.popFirst()
+                bufferedSize -= message?.bufferedSize ?? 0
+                return message
             }
 
             mutating func takeWaiters() -> (CheckedContinuation<WebSocketConnection.Message?, any Error>?, [PongHandler]) {
@@ -417,33 +444,52 @@
             state.withLock { $0.isOpen }
         }
 
-        func receive(_ continuation: CheckedContinuation<WebSocketConnection.Message?, any Error>) {
-            let result: Result<WebSocketConnection.Message?, any Error>? = state.withLock { state in
+        /// Whether the channel may read more. When the inbox is full, a later
+        /// ``receive(_:)`` tells its caller to read again.
+        func allowsReading() -> Bool {
+            state.withLock { state in
+                state.isReadPaused = state.isFull
+                return !state.isReadPaused
+            }
+        }
+
+        /// Resumes the continuation with the next message, now or when it arrives.
+        /// - returns: Whether taking the message made room for a channel that paused reading.
+        func receive(_ continuation: CheckedContinuation<WebSocketConnection.Message?, any Error>) -> Bool {
+            let (result, resumesReading): (Result<WebSocketConnection.Message?, any Error>?, Bool) = state.withLock { state in
                 if state.isClosedLocally {
-                    return .success(nil)
+                    return (.success(nil), false)
                 }
-                if !state.messages.isEmpty {
-                    return .success(state.messages.removeFirst())
+                if let message = state.popFirst() {
+                    let resumesReading = state.isReadPaused && !state.isFull
+                    if resumesReading {
+                        state.isReadPaused = false
+                    }
+                    return (.success(message), resumesReading)
                 }
                 switch state.ending {
                     case .success:
-                        return .success(nil)
+                        return (.success(nil), false)
                     case let .failure(error):
-                        return .failure(error)
+                        return (.failure(error), false)
                     case nil:
                         state.receiver = continuation
-                        return nil
+                        return (nil, false)
                 }
             }
             if let result {
                 continuation.resume(with: result)
             }
+            return resumesReading
         }
 
         func deliver(_ message: WebSocketConnection.Message) {
             let receiver = state.withLock { state in
                 guard let receiver = state.receiver else {
-                    state.messages.append(message)
+                    // Nothing receives messages after a local close.
+                    if !state.isClosedLocally {
+                        state.append(message)
+                    }
                     return nil as CheckedContinuation<WebSocketConnection.Message?, any Error>?
                 }
                 state.receiver = nil
@@ -497,6 +543,8 @@
                     return (nil as Bool?, nil as CheckedContinuation<WebSocketConnection.Message?, any Error>?, [PongHandler]())
                 }
                 state.isClosedLocally = true
+                state.messages.removeAll()
+                state.bufferedSize = 0
                 let sendsFrame = state.ending == nil
                 if sendsFrame {
                     state.closeCode = code
@@ -528,15 +576,33 @@
 
     // MARK: - Frames
 
+    private extension WebSocketConnection.Message {
+        /// What the message counts for in a full inbox. Empty messages take space too.
+        var bufferedSize: Int {
+            let payload = switch self {
+                case let .text(text): text.utf8.count
+                case let .data(data): data.count
+            }
+            return payload + MemoryLayout<Self>.stride
+        }
+    }
+
     /// Delivers the messages, answers pings and close frames, and reports failures.
-    private final class FrameHandler: ChannelInboundHandler, RemovableChannelHandler {
+    private final class FrameHandler: ChannelDuplexHandler, RemovableChannelHandler {
         typealias InboundIn = WebSocketFrame
+        typealias OutboundIn = WebSocketFrame
         typealias OutboundOut = WebSocketFrame
 
         private let inbox: Inbox
 
         init(inbox: Inbox) {
             self.inbox = inbox
+        }
+
+        func read(context: ChannelHandlerContext) {
+            if inbox.allowsReading() {
+                context.read()
+            }
         }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {

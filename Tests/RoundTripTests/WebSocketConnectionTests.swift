@@ -104,6 +104,60 @@
             }
         #endif
 
+        @Test func serverWaitsWhileNothingReceivesItsMessages() async throws {
+            let messageCount = 256
+            let written = Mutex(0)
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                for index in 0 ..< messageCount {
+                    try connection.writeFrame(.binary, payload: Data(repeating: UInt8(index), count: 256 * 1024))
+                    written.withLock { $0 += 1 }
+                }
+                try connection.writeClose(code: 1000)
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+            defer { socket.close() }
+
+            // Wait until the server makes no more progress.
+            var previous = -1
+            while previous != written.withLock({ $0 }) {
+                previous = written.withLock { $0 }
+                try await Task.sleep(for: .milliseconds(500))
+            }
+            // The messages the server got rid of fill the client's buffer and the sockets' buffers.
+            #expect(previous < messageCount / 2)
+
+            var received: [UInt8?] = []
+            for try await case let .data(data) in socket {
+                received.append(data.count == 256 * 1024 ? data.first : nil)
+            }
+            #expect(received == (0 ..< messageCount).map { UInt8($0) })
+        }
+
+        #if os(Linux)
+            /// `URLSessionWebSocketTask` does not always send its close frame.
+            @Test func closingWithUnreadMessagesNotifiesServer() async throws {
+                let (closeCodes, continuation) = AsyncStream<UInt16?>.makeStream()
+                let server = try LoopbackServer.start { request, connection in
+                    try connection.acceptWebSocket(request)
+                    for _ in 0 ..< 64 {
+                        try connection.writeFrame(.binary, payload: Data(count: 512 * 1024))
+                    }
+                    try continuation.yield(connection.readFrame()?.closeCode)
+                }
+                defer { server.stop() }
+                let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+                try await Task.sleep(for: .milliseconds(300))
+
+                socket.close()
+
+                var iterator = closeCodes.makeAsyncIterator()
+                #expect(await iterator.next() == 1000)
+            }
+        #endif
+
         @Test func cancellingPingThrowsCancellationError() async throws {
             let server = try await WebSocketTestServer.start(.unresponsive)
             defer { server.stop() }
