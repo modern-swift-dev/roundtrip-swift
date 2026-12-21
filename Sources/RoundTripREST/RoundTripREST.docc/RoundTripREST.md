@@ -8,8 +8,6 @@ Build API clients on top of RoundTrip's request and transfer types.
 
 RoundTripREST supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, the Combine API and `WSSClient` are unavailable, and `RestClient` has no `errorSubject`. The README lists the differences.
 
-The watchOS lane runs the remaining compatible suites. Five Mocker-backed test files use `#if !os(watchOS)` because watchOS does not route POST and upload requests through a custom `URLProtocol`. The other Apple platforms run those tests.
-
 ## Topics
 
 ### Essentials
