@@ -1,7 +1,6 @@
 #if canImport(Combine)
     import Combine
     import Foundation
-    import Synchronization
 
     #if canImport(FoundationNetworking)
         import FoundationNetworking
@@ -57,170 +56,25 @@
         }
 
         /// The Download Task Subscription
-        ///
-        /// Thread safety: immutable request data is Sendable. A mutex protects state, and a recursive
-        /// delivery lock serializes downstream calls with cancellation. The unchecked conformance
-        /// covers Combine's reference-type protocol.
-        class DownloadTaskSubscription<SubscriberType: Subscriber & Sendable>: Subscription, @unchecked Sendable where
+        typealias DownloadTaskSubscription<SubscriberType: Subscriber & Sendable> = TransferTaskSubscription<SubscriberType> where
             SubscriberType.Input == (url: URL, response: URLResponse),
-            SubscriberType.Failure == any Error {
+            SubscriberType.Failure == any Error
+    }
 
-            private let destination: URL
-            private let session: URLSession
-            private enum Phase: Equatable {
-                case awaitingDemand
-                case active
-                case deliveringValue
-                case terminated
-            }
+    extension URLSession.TransferTaskSubscription where SubscriberType.Input == (url: URL, response: URLResponse) {
 
-            private struct State {
-                var subscriber: SubscriberType?
-                var request: URLRequest?
-                var task: URLSessionDownloadTask?
-                var phase = Phase.awaitingDemand
-            }
-
-            private let state: Mutex<State>
-            private let deliveryLock = NSRecursiveLock()
-            private let progress: Progress?
-            private let pendingUnitCount: Int64
-            public let combineIdentifier = CombineIdentifier()
-
-            init(subscriber: SubscriberType, session: URLSession, request: URLRequest, destination: URL, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
-                self.session = session
-                self.destination = destination
-                self.progress = progress
-                self.pendingUnitCount = pendingUnitCount
-                state = Mutex(State(subscriber: subscriber, request: request))
-            }
-
-            public func request(_ demand: Subscribers.Demand) {
-                guard demand > 0 else {
-                    return
-                }
-                let task = state.withLock { state -> URLSessionDownloadTask? in
-                    guard state.phase == .awaitingDemand, let request = state.request else {
-                        return nil
-                    }
-                    state.phase = .active
-                    let task = session.downloadTask(with: request) { [weak self] tempFileURL, response, error in
-                        guard let self else {
-                            return
+        convenience init(subscriber: SubscriberType, session: URLSession, request: URLRequest, destination: URL, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
+            self.init(subscriber: subscriber, progress: progress) { subscription in
+                let task = session.downloadTask(with: request) { [weak subscription] temporaryFile, response, error in
+                    subscription?.complete(response: response, error: error) { response in
+                        guard let temporaryFile else {
+                            throw URLError(.fileDoesNotExist)
                         }
-                        if let error {
-                            self.deliverFailure(error)
-                            return
-                        }
-
-                        guard let response else {
-                            self.deliverFailure(URLError(.badServerResponse))
-                            return
-                        }
-
-                        guard let tempFileURL else {
-                            self.deliverFailure(URLError(.fileDoesNotExist))
-                            return
-                        }
-
-                        self.finishDownload(at: tempFileURL, response: response)
+                        try FileManager.default.moveItem(at: temporaryFile, to: destination)
+                        return (url: destination, response: response)
                     }
-                    state.task = task
-                    state.request = nil
-                    return task
                 }
-
-                if let taskProgress = task?.progress {
-                    progress?.addChild(taskProgress, withPendingUnitCount: pendingUnitCount)
-                }
-                task?.resume()
-            }
-
-            public func cancel() {
-                deliveryLock.lock()
-                let task = state.withLock { state -> URLSessionDownloadTask? in
-                    guard state.phase != .terminated else {
-                        return nil
-                    }
-                    state.phase = .terminated
-                    state.subscriber = nil
-                    state.request = nil
-                    let task = state.task
-                    state.task = nil
-                    return task
-                }
-                deliveryLock.unlock()
-                task?.cancel()
-            }
-
-            private func finishDownload(at temporaryFile: URL, response: URLResponse) {
-                deliveryLock.lock()
-                defer { deliveryLock.unlock() }
-                guard state.withLock({ $0.phase == .active }) else {
-                    return
-                }
-                do {
-                    try FileManager.default.moveItem(at: temporaryFile, to: destination)
-                    deliver(url: destination, response: response)
-                } catch {
-                    deliverFailure(error)
-                }
-            }
-
-            private func deliver(url: URL, response: URLResponse) {
-                deliveryLock.lock()
-                defer {
-                    deliveryLock.unlock()
-                }
-                guard let subscriber = beginValueDelivery() else {
-                    return
-                }
-                _ = subscriber.receive((url: url, response: response))
-                takeSubscriberForFinishedDelivery()?.receive(completion: .finished)
-            }
-
-            private func deliverFailure(_ error: any Error) {
-                deliveryLock.lock()
-                defer {
-                    deliveryLock.unlock()
-                }
-                takeSubscriberForTerminalDelivery()?.receive(completion: .failure(error))
-            }
-
-            private func takeSubscriberForTerminalDelivery() -> SubscriberType? {
-                state.withLock { state in
-                    guard state.phase == .active else {
-                        return nil
-                    }
-                    state.phase = .terminated
-                    state.task = nil
-                    let subscriber = state.subscriber
-                    state.subscriber = nil
-                    return subscriber
-                }
-            }
-
-            private func beginValueDelivery() -> SubscriberType? {
-                state.withLock { state in
-                    guard state.phase == .active else {
-                        return nil
-                    }
-                    state.phase = .deliveringValue
-                    return state.subscriber
-                }
-            }
-
-            private func takeSubscriberForFinishedDelivery() -> SubscriberType? {
-                state.withLock { state in
-                    guard state.phase == .deliveringValue else {
-                        return nil
-                    }
-                    state.phase = .terminated
-                    state.task = nil
-                    let subscriber = state.subscriber
-                    state.subscriber = nil
-                    return subscriber
-                }
+                return (task, pendingUnitCount)
             }
         }
     }

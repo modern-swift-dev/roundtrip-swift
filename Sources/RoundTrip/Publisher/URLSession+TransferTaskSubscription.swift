@@ -1,0 +1,127 @@
+#if canImport(Combine)
+    import Combine
+    import Foundation
+    import Synchronization
+
+    public extension URLSession {
+
+        /// The subscription behind the upload and download task publishers
+        ///
+        /// Thread safety: a mutex protects state, and a recursive delivery lock serializes
+        /// downstream calls with cancellation. The unchecked conformance covers Combine's
+        /// reference-type protocol.
+        final class TransferTaskSubscription<SubscriberType: Subscriber & Sendable>: Subscription, @unchecked Sendable where
+            SubscriberType.Failure == any Error {
+
+            /// A created task, and what it is worth in the parent progress. Without a unit
+            /// count the task is not added to the parent progress.
+            typealias Transfer = (task: URLSessionTask, pendingUnitCount: Int64?)
+
+            private enum Phase: Equatable {
+                case awaitingDemand
+                case active
+                case deliveringValue
+                case terminated
+            }
+
+            private struct State {
+                var subscriber: SubscriberType?
+                /// Owns the request and its body, so it is released as soon as it is not needed.
+                var makeTransfer: (@Sendable (TransferTaskSubscription) -> Transfer)?
+                var task: URLSessionTask?
+                var phase = Phase.awaitingDemand
+            }
+
+            private let state: Mutex<State>
+            private let deliveryLock = NSRecursiveLock()
+            private let progress: Progress?
+            public let combineIdentifier = CombineIdentifier()
+
+            /// - parameter makeTransfer: Creates the task on the first demand. The task must report
+            ///   its result to `complete(response:error:output:)` and hold the subscription weakly.
+            init(subscriber: SubscriberType, progress: Progress?, makeTransfer: @escaping @Sendable (TransferTaskSubscription) -> Transfer) {
+                self.progress = progress
+                state = Mutex(State(subscriber: subscriber, makeTransfer: makeTransfer))
+            }
+
+            public func request(_ demand: Subscribers.Demand) {
+                guard demand > 0 else {
+                    return
+                }
+
+                let transfer = state.withLock { state -> Transfer? in
+                    guard state.phase == .awaitingDemand, let makeTransfer = state.makeTransfer else {
+                        return nil
+                    }
+                    state.phase = .active
+                    state.makeTransfer = nil
+                    let transfer = makeTransfer(self)
+                    state.task = transfer.task
+                    return transfer
+                }
+
+                guard let transfer else {
+                    return
+                }
+                if let progress, let pendingUnitCount = transfer.pendingUnitCount {
+                    progress.addChild(transfer.task.progress, withPendingUnitCount: pendingUnitCount)
+                }
+                transfer.task.resume()
+            }
+
+            public func cancel() {
+                deliveryLock.lock()
+                let task = state.withLock { state -> URLSessionTask? in
+                    let task = state.task
+                    state = State(phase: .terminated)
+                    return task
+                }
+                deliveryLock.unlock()
+                task?.cancel()
+            }
+
+            /// Deliver the result of the task, unless the subscription was cancelled
+            /// - parameter output: Creates the value to deliver. Not called after cancellation.
+            func complete(response: URLResponse?, error: (any Error)?, output: (URLResponse) throws -> SubscriberType.Input) {
+                deliveryLock.lock()
+                defer {
+                    deliveryLock.unlock()
+                }
+                guard state.withLock({ $0.phase == .active }) else {
+                    return
+                }
+
+                do {
+                    if let error {
+                        throw error
+                    }
+                    guard let response else {
+                        throw URLError(.badServerResponse)
+                    }
+                    let value = try output(response)
+                    let subscriber = state.withLock { state in
+                        state.phase = .deliveringValue
+                        return state.subscriber
+                    }
+                    _ = subscriber?.receive(value)
+                    // The subscriber may have cancelled while it received the value.
+                    terminate(from: .deliveringValue)?.receive(completion: .finished)
+                } catch {
+                    terminate(from: .active)?.receive(completion: .failure(error))
+                }
+            }
+
+            private func terminate(from phase: Phase) -> SubscriberType? {
+                state.withLock { state in
+                    guard state.phase == phase else {
+                        return nil
+                    }
+                    let subscriber = state.subscriber
+                    state = State(phase: .terminated)
+                    return subscriber
+                }
+            }
+        }
+    }
+
+#endif
