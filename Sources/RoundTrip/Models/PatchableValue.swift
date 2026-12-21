@@ -14,7 +14,7 @@ public enum PatchableValue<T: Codable & Sendable>: Codable, Sendable {
     /// Decodes the value from JSON:
     /// - If the value is `null`, returns `.deleted`
     /// - If a value exists, returns `.modified(value)`
-    /// - Note: `.unmodified` cannot be represented in JSON (key would be absent)
+    /// - Note: An absent key decodes as `.unmodified`, through the keyed container overload below.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
@@ -35,7 +35,8 @@ public enum PatchableValue<T: Codable & Sendable>: Codable, Sendable {
                 var container = encoder.singleValueContainer()
                 try container.encodeNil()
             case let .modified(value):
-                try value.encode(to: encoder)
+                var container = encoder.singleValueContainer()
+                try container.encode(value)
         }
     }
 
@@ -61,5 +62,36 @@ public enum PatchableValue<T: Codable & Sendable>: Codable, Sendable {
             return true
         }
         return false
+    }
+}
+
+/// Synthesized `Encodable` conformances call this overload for `PatchableValue` properties.
+public extension KeyedEncodingContainer {
+
+    /// Encodes a patchable value, leaving the key out when the value is `.unmodified`.
+    mutating func encode(_ value: PatchableValue<some Any>, forKey key: Key) throws {
+        switch value {
+            case .unmodified:
+                break
+            case .deleted:
+                try encodeNil(forKey: key)
+            case let .modified(value):
+                try encode(value, forKey: key)
+        }
+    }
+}
+
+/// Synthesized `Decodable` conformances call this overload for `PatchableValue` properties.
+public extension KeyedDecodingContainer {
+
+    /// Decodes a patchable value, `.unmodified` when the key is absent.
+    func decode<T>(_: PatchableValue<T>.Type, forKey key: Key) throws -> PatchableValue<T> {
+        guard contains(key) else {
+            return .unmodified
+        }
+        if try decodeNil(forKey: key) {
+            return .deleted
+        }
+        return try .modified(decode(T.self, forKey: key))
     }
 }

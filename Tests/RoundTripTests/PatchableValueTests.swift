@@ -70,8 +70,22 @@ import Testing
         let data = try encoder.encode(test)
         let json = try #require(String(data: data, encoding: .utf8))
 
-        // Unmodified should produce empty object or object without the key
-        #expect(json == "{}" || !json.contains("null"))
+        #expect(json == "{}")
+    }
+
+    @Test func encodeModifiedDateUsesEncoderStrategy() throws {
+        struct TestStruct: Codable {
+            let date: PatchableValue<Date>
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let date = Date(timeIntervalSince1970: 0)
+        let keyed = try encoder.encode(TestStruct(date: .modified(date)))
+        let unkeyed = try encoder.encode([PatchableValue.modified(date)])
+
+        #expect(String(data: keyed, encoding: .utf8) == #"{"date":"1970-01-01T00:00:00Z"}"#)
+        #expect(String(data: unkeyed, encoding: .utf8) == #"["1970-01-01T00:00:00Z"]"#)
     }
 
     @Test func encodeModified() throws {
@@ -131,6 +145,16 @@ import Testing
         } else {
             Issue.record("Expected deleted case")
         }
+    }
+
+    @Test func decodeAbsentKeyReturnsUnmodified() throws {
+        struct TestStruct: Codable {
+            let name: PatchableValue<String>
+        }
+
+        let result = try JSONDecoder().decode(TestStruct.self, from: Data("{}".utf8))
+
+        #expect(result.name.isUnmodified)
     }
 
     // MARK: - Complex Type Tests
