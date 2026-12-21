@@ -131,6 +131,9 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
 
     // MARK: - Request Conversion
     /// Create an URL request based on the specified URLRequestConvertible
+    ///
+    /// Default headers apply only where the request does not set its own. `Accept: */*`, which
+    /// `URLRequestBuilder` adds to every request, counts as not set.
     public func createRequest(_ convertible: any URLRequestConvertible) throws -> URLRequest {
         guard let baseURL = baseURLProvider.baseURL else {
             throw ApiError.invalidURL
@@ -138,7 +141,12 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
 
         var request = try convertible.buildRequest(baseUrl: baseURL, encoder: encoder)
         for (name, value) in headerProvider?.provideDefaultHeaders() ?? [:] {
-            request.addHeader(value, name: name)
+            let requestValue = request.value(forHTTPHeaderField: name)
+            let isUnset = requestValue == nil
+                || (name.lowercased() == "accept" && requestValue == URLRequestBuilder.MimeType.any.rawValue)
+            if isUnset {
+                request.addHeader(value, name: name)
+            }
         }
         return request
     }

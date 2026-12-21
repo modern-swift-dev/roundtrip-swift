@@ -43,6 +43,8 @@ let client = RestClient(
 
 Call `execute(request:validStatusCode:)` for an `ApiResponse` or give Swift a `Decodable` result type to receive an `ApiOperationResult`. The default valid status code is 200.
 
+Default headers apply only where a request does not set its own value, so a request can override them. `Accept: */*`, which `URLRequestBuilder` adds to every request, counts as not set.
+
 ## WebSocket events
 
 On the main actor, create a socket with `webSocketClient(request:keepAlive:)` and keep its subscriptions alive. The socket exposes its current `state`, the `$state` publisher, and the `event` publisher for incoming messages and connection events.

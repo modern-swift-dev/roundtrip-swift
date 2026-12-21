@@ -118,6 +118,23 @@
             #expect(throws: ApiError.self) { _ = try client(baseURL: nil).createRequest(RESTRequest(path: "users")) }
         }
 
+        @Test func requestHeadersOverrideDefaultHeaders() throws {
+            let restClient = client(headers: ["accept": "application/json", "X-Test": "default"])
+            let url = try #require(URL(string: "https://rest-client.example.com/users"))
+            var custom = URLRequest(url: url)
+            custom.setValue("text/csv", forHTTPHeaderField: "Accept")
+            custom.setValue("request", forHTTPHeaderField: "x-test")
+
+            let overriding = try restClient.createRequest(custom)
+            #expect(overriding.value(forHTTPHeaderField: "Accept") == "text/csv")
+            #expect(overriding.value(forHTTPHeaderField: "X-Test") == "request")
+
+            // The builder's own `Accept: */*` does not hide the default.
+            let built = try restClient.createRequest(#require(URLRequestBuilder(url: url)))
+            #expect(built.value(forHTTPHeaderField: "Accept") == "application/json")
+            #expect(built.value(forHTTPHeaderField: "X-Test") == "default")
+        }
+
         @Test func executesRawAndDecodableResponses() async throws {
             let url = try #require(URL(string: "https://rest-client.example.com/users"))
             let data = Data(#"{"id":1,"name":"John"}"#.utf8)
