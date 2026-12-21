@@ -8,13 +8,27 @@ import Testing
         let base = try #require(URL(string: "https://api.example.com/v1"))
         let parameters: [String: any FormEncodable] = ["zebra": "z", "apple": "a", "middle": "m"]
         let result = try URLComponents.create(baseUrl: base, path: "/users", queryParams: parameters)
-        #expect(result.absoluteString.hasPrefix("https://api.example.com/users?"))
+        #expect(result.absoluteString.hasPrefix("https://api.example.com/v1/users?"))
         let value = result.absoluteString
         let apple = try #require(value.range(of: "apple")).lowerBound
         let middle = try #require(value.range(of: "middle")).lowerBound
         let zebra = try #require(value.range(of: "zebra")).lowerBound
         #expect(apple < middle)
         #expect(middle < zebra)
+    }
+
+    @Test(arguments: [
+        ("https://api.example.com", "/users", "https://api.example.com/users?a=1"),
+        ("https://api.example.com/", "/users", "https://api.example.com/users?a=1"),
+        ("https://api.example.com/v1/", "/users", "https://api.example.com/v1/users?a=1"),
+        ("https://api.example.com/v1", "users/", "https://api.example.com/v1/users/?a=1"),
+        ("https://api.example.com/v1", "", "https://api.example.com/v1?a=1"),
+        ("https://api.example.com/a%2Fb", "/c d", "https://api.example.com/a%2Fb/c%20d?a=1"),
+        ("https://api.example.com/v1?key=k", "/users", "https://api.example.com/v1/users?key=k&a=1")
+    ])
+    func appendsPathToBaseURL(base: String, path: String, expected: String) throws {
+        let base = try #require(URL(string: base))
+        #expect(try URLComponents.create(baseUrl: base, path: path, queryParams: ["a": 1]).absoluteString == expected)
     }
 
     @Test func appendsToExistingQueryAndEncodesValues() throws {

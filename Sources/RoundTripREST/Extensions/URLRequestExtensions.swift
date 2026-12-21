@@ -24,7 +24,7 @@ public extension URLRequest {
     /// Initialize with base URL, path and query parameters
     /// - Parameters:
     ///   - baseUrl: Base URL for request
-    ///   - path: Absolute path, starting with `/`. It replaces the path of the base URL
+    ///   - path: Path to append to the path of the base URL
     ///   - queryParams: Optional query parameters to append
     /// - Throws: URLError if URL creation fails
     init(
@@ -249,36 +249,16 @@ public extension URLRequest {
 public extension URLComponents {
     /// Creates URL with a path and query parameters
     ///
-    /// The path replaces the one of the base URL: `/users` on `https://example.com/v1` gives
-    /// `https://example.com/users`. To append instead, use `baseUrl.appending(path:)` with
-    /// ``create(url:queryParams:)``.
+    /// Both are added to what the base URL already has: `/users` on `https://example.com/v1`
+    /// gives `https://example.com/v1/users`.
     /// - Parameters:
     ///   - baseUrl: The base URL
-    ///   - path: Absolute path, starting with `/`
-    ///   - queryParams: Optional query parameters
+    ///   - path: Path to append, with or without a leading `/`. It must not be percent-encoded
+    ///   - queryParams: Optional query parameters to append
     /// - Returns: URL with query parameters
     /// - Throws: URLError if URL creation fails
     static func create(baseUrl: URL, path: String, queryParams: [String: any FormEncodable]? = nil) throws -> URL {
-        guard var components = URLComponents(url: baseUrl, resolvingAgainstBaseURL: true) else {
-            throw URLError(.badURL)
-        }
-        components.path = path
-
-        if let queryParams, !queryParams.isEmpty {
-            components.percentEncodedQueryItems = queryParams
-                .sorted(by: { $0.key < $1.key })
-                .map {
-                    URLQueryItem(
-                        name: $0.addingPercentEncoding(withAllowedCharacters: .improvedQueryAllowed) ?? $0,
-                        value: $1.formEncodableValue().addingPercentEncoding(withAllowedCharacters: .improvedQueryAllowed)
-                    )
-                }
-        }
-
-        guard let url = components.url else {
-            throw URLError(.badURL)
-        }
-        return url
+        try create(url: path.isEmpty ? baseUrl : baseUrl.appending(path: path), queryParams: queryParams)
     }
 
     /// Creates URL with query parameters
