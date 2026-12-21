@@ -35,6 +35,9 @@ public class URLRequestBuilder {
     /// The service type
     var serviceType: URLRequest.NetworkServiceType = .default
 
+    /// The cache policy
+    var cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+
     /// Initializer
     public init() {
         components = URLComponents()
@@ -87,16 +90,11 @@ public class URLRequestBuilder {
 
         var request = URLRequest(url: url)
         request.networkServiceType = serviceType
+        request.cachePolicy = cachePolicy
         request.httpMethod = method.rawValue
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
-
-        #if DEBUG
-            if method == .get {
-                request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-            }
-        #endif
 
         if let body {
             switch method {
@@ -122,6 +120,14 @@ public extension URLRequestBuilder {
     /// - returns: `self`
     func setServiceType(_ type: URLRequest.NetworkServiceType) -> Self {
         serviceType = type
+        return self
+    }
+
+    /// Set the cache policy
+    /// - parameter policy: The cache policy. A builder uses `useProtocolCachePolicy` by default
+    /// - returns: `self`
+    func setCachePolicy(_ policy: URLRequest.CachePolicy) -> Self {
+        cachePolicy = policy
         return self
     }
 

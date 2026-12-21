@@ -165,4 +165,11 @@ import Testing
         #expect(request.url?.host == "api.example.com")
     }
 
+    @Test func cachePolicyIsExplicitInEveryBuildConfiguration() throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let builder = try #require(URLRequestBuilder(url: url))
+
+        #expect(builder.build()?.cachePolicy == .useProtocolCachePolicy)
+        #expect(builder.setCachePolicy(.reloadIgnoringLocalCacheData).build()?.cachePolicy == .reloadIgnoringLocalCacheData)
+    }
 }
