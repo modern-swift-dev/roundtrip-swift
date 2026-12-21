@@ -52,7 +52,9 @@ The close frame the client sends is best effort. `URLSessionWebSocketTask` somet
 
 ## Pings and timeouts
 
-The client answers the server's pings with pongs by itself, even while no task iterates the connection. It never sends pings on its own. Call ``WebSocketConnection/ping(timeout:)`` on your own schedule when the server expects the client to ping. It waits up to 10 seconds for the pong by default, then throws `URLError.timedOut`. Cancelling the calling task ends the wait with `CancellationError`. Neither closes the connection.
+The client answers the server's pings with pongs by itself while a task iterates the connection. It never sends pings on its own. Call ``WebSocketConnection/ping(timeout:)`` on your own schedule when the server expects the client to ping. It waits up to 10 seconds for the pong by default, then throws `URLError.timedOut`. Cancelling the calling task ends the wait with `CancellationError`. Neither closes the connection.
+
+Keep a task iterating the connection, even when you only send. On Apple platforms, `URLSessionWebSocketTask` stops reading soon after iteration does, so it leaves later server pings unanswered and ``WebSocketConnection/ping(timeout:)`` times out. On Linux, the client keeps reading until 1 MiB of messages waits for you, then stops until you iterate again. In both cases no message is lost: the server has to wait.
 
 The session's `timeoutIntervalForRequest` applies to the handshake only. An open connection never times out from inactivity, so it stays open while the server sends nothing or only pings.
 

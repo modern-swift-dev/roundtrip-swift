@@ -92,7 +92,8 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
 
     /// Sends a ping and waits for the server's pong.
     ///
-    /// A timeout or cancellation leaves the connection open.
+    /// A timeout or cancellation leaves the connection open. Keep a task iterating the connection:
+    /// on Apple platforms, the pong may not be read otherwise.
     ///
     /// - parameter timeout: How long to wait for the pong. The default is 10 seconds.
     /// - throws: `URLError.timedOut` when no pong arrives in time, `CancellationError` when the
