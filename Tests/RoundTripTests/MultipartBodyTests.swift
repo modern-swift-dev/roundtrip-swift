@@ -238,22 +238,51 @@ import Testing
         #expect(!content.contains("Content-Disposition"))
     }
 
-    @Test func builderIgnoresMissingFileURL() throws {
+    @Test func buildThrowsForMissingFile() throws {
         let missingFile = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID()).txt")
+        let builder = try #require(try MultipartBody.Builder("Boundary"))
 
-        guard let builder = try MultipartBody.Builder("Boundary") else {
-            Issue.record("Failed to create builder")
-            return
+        builder
+            .addPart(name: "field", part: .init(name: "field", text: "value"))
+            .addBinaryPart("file", fileName: "missing.txt", mimeType: URLRequestBuilder.MimeType.text.rawValue, file: missingFile)
+
+        #expect {
+            _ = try builder.build()
+        } throws: { error in
+            guard case let .fileNotFound(url) = error as? ApiError else {
+                return false
+            }
+            return url == missingFile
         }
+        #expect(!FileManager.default.fileExists(atPath: builder.url.path))
+    }
 
-        builder.addBinaryPart("file", fileName: "missing.txt", mimeType: URLRequestBuilder.MimeType.text.rawValue, file: missingFile)
+    @Test func buildThrowsForPartThatCannotBeEncoded() throws {
+        let builder = try #require(try MultipartBody.Builder("Boundary"))
+
+        builder.addJsonPart("number", data: [Double.nan])
+
+        #expect(throws: EncodingError.self) { _ = try builder.build() }
+    }
+
+    @Test func buildThrowsForPartWithoutContent() throws {
+        var part = MultipartBody.Part(name: "image", data: Data())
+        part.data = nil
+        let builder = try #require(try MultipartBody.Builder("Boundary"))
+
+        builder.addPart(name: "image", part: part)
+
+        #expect(throws: ApiError.self) { _ = try builder.build() }
+    }
+
+    @Test func builderLeavesOutEmptyForm() throws {
+        let builder = try #require(try MultipartBody.Builder("Boundary"))
+
+        builder.addPart(name: "form", part: .init(name: "form", formData: []))
 
         let body = try builder.build()
         defer { body.cleanup() }
-
-        let content = try String(contentsOf: body.url, encoding: .utf8)
-        #expect(!content.contains("missing.txt"))
-        #expect(!content.contains("Content-Disposition"))
+        #expect(try String(contentsOf: body.url, encoding: .utf8) == "\r\n--Boundary--\r\n")
     }
 
     @Test func addPartUsesFileURLDefaultFilename() throws {

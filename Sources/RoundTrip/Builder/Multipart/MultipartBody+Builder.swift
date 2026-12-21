@@ -103,7 +103,9 @@ public extension MultipartBody {
         /// Closed or not?
         private var closed: Bool = false
 
-        private var writeError: (any Error)?
+        /// The first error, from writing the body or from a part that could not be added.
+        /// ``build()`` throws it instead of returning a body without the part.
+        private var firstError: (any Error)?
 
         /// The initializer
         /// - parameter boundary: The multipart boundary.
@@ -139,6 +141,11 @@ public extension MultipartBody {
         /// - parameter part: The individual part
         /// - returns: self
         @discardableResult public func addPart(name: String, part: Part) -> MultipartBody.Builder {
+            // A form without parameters has no data. Any other part without content could not be encoded.
+            if part.data == nil, part.fileURL == nil, part.mimeType != URLRequestBuilder.MimeType.formEncoded.rawValue {
+                fail(ApiError.requestEncodingFailed)
+            }
+
             if let data = part.data, let fileName = part.fileName {
                 addBinaryPart(name, fileName: fileName, mimeType: part.mimeType, data: data)
             } else if let data = part.data {
@@ -154,7 +161,17 @@ public extension MultipartBody {
             return self
         }
 
+        /// Records why a part could not be added, for ``build()`` to throw.
+        private func fail(_ error: any Error) {
+            guard !closed, firstError == nil else {
+                return
+            }
+            firstError = error
+        }
+
         /// Add a binary payload
+        ///
+        /// ``build()`` throws when the file is missing or cannot be read.
         /// - parameter name: The name of the body part
         /// - parameter fileName: The filename
         /// - parameter mimeType: The mime type
@@ -166,26 +183,31 @@ public extension MultipartBody {
             mimeType: String = URLRequestBuilder.MimeType.binary.rawValue,
             file: URL
         ) -> MultipartBody.Builder {
-            guard !closed, writeError == nil, file.isFileURL, FileManager.default.fileExists(atPath: file.path) else {
+            guard !closed, firstError == nil else {
+                return self
+            }
+            guard file.isFileURL, FileManager.default.fileExists(atPath: file.path) else {
+                fail(ApiError.fileNotFound(file))
                 return self
             }
             let fileSize: Int
             do {
                 guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-                    return self
+                    throw CocoaError(.fileReadUnknown)
                 }
                 fileSize = size
             } catch {
-                RoundTripSupport.log(error)
+                fail(error)
                 return self
             }
             guard let input = InputStream(url: file) else {
+                fail(CocoaError(.fileReadUnknown))
                 return self
             }
             input.open()
             defer { input.close() }
             if let error = input.currentError {
-                RoundTripSupport.log(error)
+                fail(error)
                 return self
             }
             writeBodyPartHeader(name: name, fileName: fileName, mimeType: mimeType)
@@ -196,10 +218,10 @@ public extension MultipartBody {
                 }
                 // Snapshot the length before writing headers: the source can alias this output.
                 var remainingBytes = fileSize
-                while remainingBytes > 0, !closed, writeError == nil {
+                while remainingBytes > 0, !closed, firstError == nil {
                     let count = input.read(baseAddress, maxLength: min(buffer.count, remainingBytes))
                     guard count > 0 else {
-                        writeError = input.currentError ?? CocoaError(.fileReadUnknown)
+                        firstError = input.currentError ?? CocoaError(.fileReadUnknown)
                         return
                     }
                     write(UnsafeBufferPointer(start: baseAddress, count: count))
@@ -244,7 +266,11 @@ public extension MultipartBody {
             /// - parameter compression: The compression. 0.0 being max, 1.0 being none
             /// - returns: self
             @discardableResult public func addJpgPart(_ name: String, fileName: String, image: UIImage, compression: CGFloat = 1.0) -> MultipartBody.Builder {
-                guard !closed, writeError == nil, !name.isEmpty, !fileName.isEmpty, let data = image.jpegData(compressionQuality: compression) else {
+                guard !closed, firstError == nil, !name.isEmpty, !fileName.isEmpty else {
+                    return self
+                }
+                guard let data = image.jpegData(compressionQuality: compression) else {
+                    fail(ApiError.requestEncodingFailed)
                     return self
                 }
                 writeBodyPart(name: name, fileName: fileName, mimeType: URLRequestBuilder.MimeType.jpeg.rawValue, data: data)
@@ -257,7 +283,11 @@ public extension MultipartBody {
             /// - parameter image: The image to upload
             /// - returns: self
             @discardableResult public func addPngPart(_ name: String, fileName: String, image: UIImage) -> MultipartBody.Builder {
-                guard !closed, writeError == nil, !name.isEmpty, !fileName.isEmpty, let data = image.pngData() else {
+                guard !closed, firstError == nil, !name.isEmpty, !fileName.isEmpty else {
+                    return self
+                }
+                guard let data = image.pngData() else {
+                    fail(ApiError.requestEncodingFailed)
                     return self
                 }
                 writeBodyPart(name: name, fileName: fileName, mimeType: URLRequestBuilder.MimeType.png.rawValue, data: data)
@@ -266,6 +296,8 @@ public extension MultipartBody {
         #endif
 
         /// Add a JSON payload
+        ///
+        /// ``build()`` throws the encoder's error when the value cannot be encoded.
         /// - parameter name: The name of the body part
         /// - parameter data: The encodable
         /// - parameter encoder: The JSON Encoder
@@ -281,14 +313,14 @@ public extension MultipartBody {
                 return encoder
             }()
         ) -> MultipartBody.Builder {
-            guard !closed, writeError == nil, !name.isEmpty else {
+            guard !closed, firstError == nil, !name.isEmpty else {
                 return self
             }
             let encodedData: Data
             do {
                 encodedData = try encoder.encode(data)
             } catch {
-                RoundTripSupport.log(error)
+                fail(error)
                 return self
             }
             writeBodyPart(name: name, fileName: nil, mimeType: URLRequestBuilder.MimeType.json.rawValue, data: encodedData)
@@ -300,7 +332,7 @@ public extension MultipartBody {
         /// - parameter data: The form parameters
         /// - returns: self
         @discardableResult public func addFormEncodedPart(_ name: String, data: [URLRequestBuilder.FormParameter]) -> MultipartBody.Builder {
-            guard !closed, writeError == nil, let data = data.toBody() else {
+            guard !closed, firstError == nil, let data = data.toBody() else {
                 return self
             }
             writeBodyPart(name: name, fileName: nil, mimeType: URLRequestBuilder.MimeType.formEncoded.rawValue, data: data)
@@ -324,7 +356,7 @@ public extension MultipartBody {
         /// - parameter mimeType: The mimeType of the data
         /// - parameter data: The data to append
         private func writeBodyPart(name: String, fileName: String?, mimeType: String, data: Data) {
-            guard !closed, writeError == nil else {
+            guard !closed, firstError == nil else {
                 return
             }
             writeBodyPartHeader(name: name, fileName: fileName, mimeType: mimeType)
@@ -352,14 +384,14 @@ public extension MultipartBody {
         }
 
         private func write(_ bytes: UnsafeBufferPointer<UInt8>) {
-            guard !closed, writeError == nil, let baseAddress = bytes.baseAddress else {
+            guard !closed, firstError == nil, let baseAddress = bytes.baseAddress else {
                 return
             }
             var offset = 0
             while offset < bytes.count {
                 let written = data.write(baseAddress.advanced(by: offset), maxLength: min(65536, bytes.count - offset))
                 guard written > 0 else {
-                    writeError = data.currentError ?? CocoaError(.fileWriteUnknown)
+                    firstError = data.currentError ?? CocoaError(.fileWriteUnknown)
                     return
                 }
                 offset += written
@@ -374,6 +406,8 @@ public extension MultipartBody {
 
         /// Finish the body
         /// - returns: The body's data, mapped to virtual memory
+        /// - throws: The error of the first part that could not be added, or the write error. The
+        ///   incomplete file is removed.
         public func build() throws -> MultipartBody {
             guard !closed else {
                 throw CocoaError(.fileWriteUnknown)
@@ -382,7 +416,7 @@ public extension MultipartBody {
             data.close()
             closed = true
             do {
-                if let error = writeError ?? data.currentError {
+                if let error = firstError ?? data.currentError {
                     throw error
                 }
                 let fileSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(UInt64.init)
