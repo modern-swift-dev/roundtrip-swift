@@ -43,6 +43,11 @@ public final class HttpClient: Sendable {
         state = Mutex(State(session: session, configuration: configuration))
     }
 
+    deinit {
+        // A session retains its delegate until it is invalidated. Existing tasks still finish.
+        state.withLock { $0.session.finishTasksAndInvalidate() }
+    }
+
     func currentSession() -> URLSession {
         state.withLock { state in
             state.session
@@ -93,13 +98,8 @@ public final class HttpClient: Sendable {
                     .mapError { original in
                         ApiError.unknown(original)
                     }
-                    .handleEvents(receiveCompletion: {
-                        switch $0 {
-                            case let .failure(error):
-                                RoundTripSupport.log(error)
-                            default:
-                                break
-                        }
+                    .handleEvents(receiveCompletion: { [self] in
+                        logFailure($0)
                     }).eraseToAnyPublisher()
             } catch {
                 return ApiError.requestEncodingFailed.fail()
@@ -135,16 +135,21 @@ public final class HttpClient: Sendable {
                 .mapError { original in
                     ApiError.unknown(original)
                 }
-                .handleEvents(receiveCompletion: {
-                    switch $0 {
-                        case let .failure(error):
-                            RoundTripSupport.log(error)
-                        default:
-                            break
-                    }
+                .handleEvents(receiveCompletion: { [self] in
+                    logFailure($0)
                 }).eraseToAnyPublisher()
             } catch {
                 return ApiError.requestEncodingFailed.fail()
+            }
+        }
+
+        /// Logs the error of a publisher.
+        ///
+        /// Publishers capture the client to call this method. They create their task on subscription,
+        /// so the client must not invalidate its session before that.
+        private func logFailure(_ completion: Subscribers.Completion<ApiError>) {
+            if case let .failure(error) = completion {
+                RoundTripSupport.log(error)
             }
         }
     #endif
