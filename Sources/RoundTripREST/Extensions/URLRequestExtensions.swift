@@ -24,7 +24,7 @@ public extension URLRequest {
     /// Initialize with base URL, path and query parameters
     /// - Parameters:
     ///   - baseUrl: Base URL for request
-    ///   - path: Path to append to base URL
+    ///   - path: Absolute path, starting with `/`. It replaces the path of the base URL
     ///   - queryParams: Optional query parameters to append
     /// - Throws: URLError if URL creation fails
     init(
@@ -216,13 +216,16 @@ public extension URLRequest {
         return self
     }
 
-    /// Set method to POST, set Accept header to application/json, add Authorization header if provided and set Content-Type to multipart/form-data
+    /// Set method to POST, set Accept header to application/json, add Authorization header if provided and set the Content-Type and Content-Length of a multipart body
+    ///
+    /// This does not attach the body. Send the request with an upload of the file at `body.url`,
+    /// as `HttpClient.multiPartUpload` and `RestClient.postMultipart` do.
     /// - Parameters:
     ///   - authorizations: Optional authorization value
-    ///   - body: MultipartBody to use
+    ///   - body: MultipartBody the headers describe
     ///   - isBearerToken: Whether the authorization value is a Bearer token
     /// - Returns: Self for chaining
-    /// - Throws: Encoding error if body cannot be encoded
+    /// - Throws: This method currently does not throw an error
     @discardableResult mutating func postMultipart(authorizations: String? = nil, body: MultipartBody, isBearerToken: Bool = false) throws -> Self {
         post()
         acceptJson()
@@ -244,10 +247,14 @@ public extension URLRequest {
 
 /// Extensions for URLComponents to handle query parameters
 public extension URLComponents {
-    /// Creates URL with query parameters
+    /// Creates URL with a path and query parameters
+    ///
+    /// The path replaces the one of the base URL: `/users` on `https://example.com/v1` gives
+    /// `https://example.com/users`. To append instead, use `baseUrl.appending(path:)` with
+    /// ``create(url:queryParams:)``.
     /// - Parameters:
     ///   - baseUrl: The base URL
-    ///   - path: Path to append
+    ///   - path: Absolute path, starting with `/`
     ///   - queryParams: Optional query parameters
     /// - Returns: URL with query parameters
     /// - Throws: URLError if URL creation fails
