@@ -5,9 +5,9 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// let page: PagedResults<Item> = try await client.execute(request)
-/// if page.hasNext {
-///     let nextPage = try await client.getNextPage(page)
+/// let page: ApiOperationResult<PagedResults<Item>> = try await client.execute(request: request)
+/// if page.value.hasNext, let next = page.value.next {
+///     let nextPage: ApiOperationResult<PagedResults<Item>> = try await client.execute(request: next)
 /// }
 /// ```
 public struct PagedResults<T: Codable & Sendable>: Codable, Sendable {

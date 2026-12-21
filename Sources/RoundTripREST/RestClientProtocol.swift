@@ -20,11 +20,14 @@ import RoundTrip
 ///
 /// Example:
 /// ```swift
-/// let client = RestClient(baseURLProvider: baseURL,
-///                        apiKeyProvider: apiKey,
-///                        service: NetworkService())
-///
-/// let response = try await client.execute(request: myRequest)
+/// let client = RestClient(
+///     baseURLProvider: baseURL,
+///     apiKeyProvider: apiKey,
+///     service: NetworkService(),
+///     headerProvider: nil,
+///     errorSubject: PassthroughSubject<ApiError, Never>()
+/// )
+/// let response: ApiResponse = try await client.execute(request: myRequest)
 /// ```
 public protocol RestClientProtocol: Sendable {
     /// Network service handling the underlying HTTP operations

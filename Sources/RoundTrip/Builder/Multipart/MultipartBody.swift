@@ -9,9 +9,11 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// let builder = try MultipartBody.Builder()
-/// try builder.addPart(name: "file", file: fileURL)
-/// try builder.addJsonPart(name: "metadata", data: metadata)
+/// guard let builder = try MultipartBody.Builder() else {
+///     throw ApiError.fileSystemError
+/// }
+/// builder.addBinaryPart("file", fileName: "photo.jpg", file: fileURL)
+/// builder.addJsonPart("metadata", data: metadata)
 /// let body = try builder.build()
 /// ```
 public struct MultipartBody {

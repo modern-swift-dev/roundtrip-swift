@@ -9,13 +9,12 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// catch let error as ApiError {
-///     switch error {
-///     case .networkUnreachable:
-///         // Handle network error
-///     case .invalidStatusCode(let code):
-///         // Handle HTTP error
-///     }
+/// do {
+///     let user: ApiOperationResult<User> = try await client.execute(request: request)
+/// } catch ApiError.networkUnreachable {
+///     // Handle network error
+/// } catch let ApiError.invalidStatusCode(code, response) {
+///     // Handle HTTP error
 /// }
 /// ```
 public enum ApiError: Error {

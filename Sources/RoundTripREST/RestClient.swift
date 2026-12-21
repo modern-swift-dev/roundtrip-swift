@@ -16,9 +16,11 @@ import RoundTrip
 /// let client = RestClient(
 ///     baseURLProvider: baseURL,
 ///     apiKeyProvider: apiKey,
-///     service: NetworkService()
+///     service: NetworkService(),
+///     headerProvider: nil,
+///     errorSubject: PassthroughSubject<ApiError, Never>()
 /// )
-/// let response = try await client.execute(request: myRequest)
+/// let response: ApiResponse = try await client.execute(request: myRequest)
 /// ```
 /// The client stores only immutable `Sendable` collaborators. Foundation's JSON
 /// coders and Combine's subject support synchronized use from concurrent callers.
