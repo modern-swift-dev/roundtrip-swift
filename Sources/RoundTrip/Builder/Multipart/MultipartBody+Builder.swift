@@ -9,19 +9,28 @@ import Foundation
 
 public extension MultipartBody {
 
+    /// One part of a multipart body, added with ``MultipartBody/Builder/addPart(name:part:)``.
     struct Part: Sendable {
+        /// The form field name. `addPart(name:part:)` writes its own `name` argument, not this value.
         public var name: String
+        /// The file name sent in `Content-Disposition`. When `nil`, a part with ``data`` sends none,
+        /// and a part with ``fileURL`` sends the name of that file.
         public var fileName: String?
+        /// The `Content-Type` of the part. It is not guessed from the file name.
         public var mimeType: String = "application/octet-stream"
+        /// The content held in memory. Set this or ``fileURL``: a builder writes both when both are set.
         public var data: Data?
+        /// The file that holds the content. A builder reads it when the part is added.
         public var fileURL: URL?
 
+        /// Creates an `application/x-www-form-urlencoded` part. An empty `formData` gives a part without content.
         public init(name: String, formData: [URLRequestBuilder.FormParameter]) {
             self.name = name
             mimeType = "application/x-www-form-urlencoded"
             data = formData.toBody()
         }
 
+        /// Creates a part from data in memory.
         public init(name: String, fileName: String? = nil, mimeType: String = URLRequestBuilder.MimeType.binary.rawValue, data: Data) {
             self.name = name
             self.fileName = fileName
@@ -29,6 +38,10 @@ public extension MultipartBody {
             self.data = data
         }
 
+        /// Creates a part from a file. `fileName` defaults to the name of the file.
+        ///
+        /// The file is not read here. When it is missing as the part is added to a builder,
+        /// ``MultipartBody/Builder/build()`` throws.
         public init(name: String, fileName: String? = nil, mimeType: String = URLRequestBuilder.MimeType.binary.rawValue, fileURL: URL) {
             self.name = name
             self.fileName = fileName ?? fileURL.lastPathComponent
@@ -36,6 +49,9 @@ public extension MultipartBody {
             self.fileURL = fileURL
         }
 
+        /// Creates an `application/json` part by encoding a value immediately.
+        ///
+        /// - throws: The error of `encoder`.
         public init(
             name: String,
             fileName: String? = nil,
@@ -49,6 +65,13 @@ public extension MultipartBody {
         }
 
         #if canImport(UIKit)
+            /// Creates a JPEG part.
+            ///
+            /// - parameter name: The form field name
+            /// - parameter fileName: Defaults to a random name with a `jpeg` extension
+            /// - parameter jpeg: The image. When it cannot be encoded, the part has no content and
+            ///   `build()` throws.
+            /// - parameter compression: The quality, from 0.0 (smallest) to 1.0 (best)
             public init(
                 name: String,
                 fileName: String? = nil,
@@ -61,6 +84,12 @@ public extension MultipartBody {
                 data = jpeg.jpegData(compressionQuality: compression)
             }
 
+            /// Creates a PNG part.
+            ///
+            /// - parameter name: The form field name
+            /// - parameter fileName: Defaults to a random name with a `png` extension
+            /// - parameter png: The image. When it cannot be encoded, the part has no content and
+            ///   `build()` throws.
             public init(
                 name: String,
                 fileName: String? = nil,
@@ -73,6 +102,7 @@ public extension MultipartBody {
             }
         #endif
 
+        /// Creates a `text/plain` part that holds `text` as UTF-8.
         public init(name: String, text: String) {
             self.name = name
             mimeType = URLRequestBuilder.MimeType.text.rawValue

@@ -35,6 +35,7 @@
             private let state: Mutex<State>
             private let deliveryLock = NSRecursiveLock()
             private let progress: Progress?
+            /// Identifies this subscription to Combine.
             public let combineIdentifier = CombineIdentifier()
 
             /// - parameter makeTransfer: Creates the task on the first demand. The task must report
@@ -44,6 +45,8 @@
                 state = Mutex(State(subscriber: subscriber, makeTransfer: makeTransfer))
             }
 
+            /// Creates and starts the task on the first demand above zero. Later demands do nothing, because
+            /// a transfer delivers one value.
             public func request(_ demand: Subscribers.Demand) {
                 guard demand > 0 else {
                     return
@@ -69,6 +72,7 @@
                 transfer.task.resume()
             }
 
+            /// Cancels the task and releases the subscriber, which receives nothing more.
             public func cancel() {
                 deliveryLock.lock()
                 let task = state.withLock { state -> URLSessionTask? in

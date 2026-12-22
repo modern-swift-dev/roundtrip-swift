@@ -22,14 +22,22 @@
         /// The Upload Task Publisher
         struct FileUploadTaskPublisher: Publisher {
 
+            /// The response body and the response. The status code is not checked.
             public typealias Output = (data: Data?, response: URLResponse)
+            /// The transport error, or `URLError(.badServerResponse)` when there is no response.
             public typealias Failure = any Error
 
+            /// The file to upload.
             public let file: URL
+            /// The request to send.
             public let request: URLRequest
+            /// The session that runs the task.
             public let session: URLSession
+            /// The parent of the task's progress. The task takes one unit per byte of the file, and is not
+            /// added when the size cannot be read. The parent's `totalUnitCount` is not changed.
             public let progress: Progress?
 
+            /// Creates a publisher. No task starts until a subscriber requests a value.
             public init(request: URLRequest, file: URL, session: URLSession, progress: Progress? = nil) {
                 self.request = request
                 self.session = session
@@ -37,6 +45,7 @@
                 self.progress = progress
             }
 
+            /// Gives the subscriber a subscription. Each subscriber starts its own upload.
             public func receive<S: Subscriber & Sendable>(subscriber: S) where FileUploadTaskPublisher.Failure == S.Failure,
                 FileUploadTaskPublisher.Output == S.Input {
                 let subscription = FileUploadTaskSubscription(

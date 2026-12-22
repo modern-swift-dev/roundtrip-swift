@@ -65,6 +65,7 @@
             /// Disconnected with specified close code
             case disconnected(URLSessionWebSocketTask.CloseCode)
 
+            /// Whether the state is ``connected``.
             public var isConnected: Bool {
                 switch self {
                     case .connected:
@@ -298,6 +299,10 @@
     @available(*, deprecated)
     extension WSSClient: URLSessionWebSocketDelegate {
 
+        /// `URLSessionWebSocketDelegate` requirement, called when the handshake succeeds.
+        ///
+        /// On the main actor, sets ``state`` to connected, publishes `connected` and starts the keep-alive
+        /// timer. Nothing happens when the task has already completed.
         public nonisolated func urlSession(
             _: URLSession,
             webSocketTask _: URLSessionWebSocketTask,
@@ -314,6 +319,10 @@
             }
         }
 
+        /// `URLSessionWebSocketDelegate` requirement, called when the connection ends with a close frame.
+        ///
+        /// On the main actor, sets ``state`` and publishes `disconnected` with the close code, then stops
+        /// the keep-alive timer and receiving.
         public nonisolated func urlSession(
             _: URLSession,
             webSocketTask _: URLSessionWebSocketTask,

@@ -1,6 +1,9 @@
 import Foundation
 
 // MARK: - Protocol
+/// A value that can be sent as a query parameter or as a URL-encoded form field.
+///
+/// The conformance returns the value as plain text. The request builder percent-encodes it.
 public protocol FormEncodable: Sendable {
 
     /// Serialize to form encoded
@@ -9,6 +12,7 @@ public protocol FormEncodable: Sendable {
 
 // MARK: - String
 extension String: FormEncodable {
+    /// Returns the string itself.
     public func formEncodableValue() -> String {
         self
     }
@@ -16,60 +20,70 @@ extension String: FormEncodable {
 
 // MARK: - Integer
 extension Int: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension Int8: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension Int16: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension Int32: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension Int64: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension UInt: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension UInt8: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension UInt16: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension UInt32: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
 }
 
 extension UInt64: FormEncodable {
+    /// Returns the number in decimal.
     public func formEncodableValue() -> String {
         "\(self)"
     }
@@ -109,12 +123,16 @@ private extension BinaryFloatingPoint where Self: LosslessStringConvertible {
 }
 
 extension Float: FormEncodable {
+    /// Returns the shortest decimal that reads back as the same value, without an exponent.
+    /// Values that are not finite give `NaN`, `Infinity` or `-Infinity`.
     public func formEncodableValue() -> String {
         decimalDescription
     }
 }
 
 extension Double: FormEncodable {
+    /// Returns the shortest decimal that reads back as the same value, without an exponent.
+    /// Values that are not finite give `NaN`, `Infinity` or `-Infinity`.
     public func formEncodableValue() -> String {
         decimalDescription
     }
@@ -123,6 +141,7 @@ extension Double: FormEncodable {
 // MARK: - Bool
 extension Bool: FormEncodable {
 
+    /// Returns `true` or `false`.
     public func formEncodableValue() -> String {
         self ? "true" : "false"
     }
@@ -131,6 +150,7 @@ extension Bool: FormEncodable {
 // MARK: - Data
 extension Data: FormEncodable {
 
+    /// Returns the bytes encoded as Base64.
     public func formEncodableValue() -> String {
         base64EncodedString()
     }
@@ -138,6 +158,8 @@ extension Data: FormEncodable {
 
 // MARK: - Date
 extension Date: FormEncodable {
+    /// Returns the date in ISO 8601 form in GMT, such as `2025-01-31T14:30:00Z`, without fractions
+    /// of a second.
     public func formEncodableValue() -> String {
         ISO8601Format(.iso8601(timeZone: .gmt))
     }

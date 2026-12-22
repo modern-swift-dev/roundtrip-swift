@@ -20,15 +20,22 @@
     /// is protected by a mutex, and finished-task updates run on the main actor.
     public class BackgroundHttpClient: NSObject, @unchecked Sendable {
 
+        /// A download that succeeded, published through ``BackgroundHttpClient/finishedTask``.
         public struct BackgroundTask: Sendable {
+            /// The identifier of the background session: the `name` passed to the client's initializer.
             public let sessionId: String
+            /// The URL of the task's current request, which reflects redirects.
             public let requestURL: URL
+            /// The downloaded file, in the `<bundle identifier>-cache/downloads` folder of the caches directory.
+            /// It has a random name and the path extension of ``requestURL``. The client does not delete it.
             public let file: URL
         }
 
         /// An upload the server accepted with a `2xx` status.
         public struct BackgroundUpload: Sendable {
+            /// The identifier of the background session: the `name` passed to the client's initializer.
             public let sessionId: String
+            /// The URL of the task's current request, which reflects redirects.
             public let requestURL: URL
 
             /// The status and headers of the response. A background session does not provide its body.
@@ -37,7 +44,9 @@
 
         /// A download or upload that did not succeed.
         public struct BackgroundFailure: Sendable {
+            /// The identifier of the background session: the `name` passed to the client's initializer.
             public let sessionId: String
+            /// The URL of the task's current request, which reflects redirects.
             public let requestURL: URL
 
             /// `ApiError.invalidStatusCode` for a status outside `200..<300`, `ApiError.fileSystemError`
@@ -87,7 +96,7 @@
         ///   7 days, the system default: the system can hold a discretionary transfer back for hours.
         /// - parameter minimumTLSVersion: See `tls_protocol_version_t`
         /// - parameter maximumTLSVersion: See `tls_protocol_version_t`
-        /// - parameter httpShouldUsePipelining: See `URLSessionConfiguration.httpShouldSetCookies`
+        /// - parameter httpShouldUsePipelining: See `URLSessionConfiguration.httpShouldUsePipelining`
         /// - parameter allowsCellularAccess: See `URLSessionConfiguration.allowsCellularAccess`
         /// - parameter httpShouldSetCookies: See `URLSessionConfiguration.httpShouldSetCookies`
         /// - parameter waitsForConnectivity: See `URLSessionConfiguration.waitsForConnectivity`
@@ -211,14 +220,26 @@
     // MARK: - URLSessionDownloadDelegate
     extension BackgroundHttpClient: URLSessionDownloadDelegate {
 
+        /// `URLSessionDownloadDelegate` requirement, forwarded to the private delegate of the client's session.
+        ///
+        /// That session calls its delegate, not this method. For a `2xx` status, the file at `location` is
+        /// moved into the caches directory and published in ``finishedTask``, or ``failedTask`` is set when
+        /// it cannot be moved. Other statuses are ignored here.
         public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
             sessionEvents.urlSession(session, downloadTask: downloadTask, didFinishDownloadingTo: location)
         }
 
+        /// `URLSessionTaskDelegate` requirement, forwarded to the private delegate of the client's session.
+        ///
+        /// When debug logging is enabled, logs the status, method, path, response size and duration.
+        /// The query is left out, because it can hold credentials.
         public func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
             sessionEvents.urlSession(session, task: task, didFinishCollecting: metrics)
         }
 
+        /// `URLSessionDelegate` requirement, forwarded to the private delegate of the client's session.
+        ///
+        /// Calls ``completionHandler`` once on the main actor, then clears it.
         public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
             sessionEvents.urlSessionDidFinishEvents(forBackgroundURLSession: session)
         }

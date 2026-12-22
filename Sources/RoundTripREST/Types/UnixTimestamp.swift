@@ -21,11 +21,13 @@ public struct UnixTimestamp: Codable, Sendable {
         self.value = Int64(value.timeIntervalSince1970 * 1000.0)
     }
 
+    /// Decodes an integer number of milliseconds since 1970.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         value = try container.decode(Int64.self)
     }
 
+    /// Encodes ``value`` as an integer number of milliseconds since 1970.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(self.value)

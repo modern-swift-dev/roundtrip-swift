@@ -26,18 +26,23 @@ public struct Time: Equatable, Hashable, Sendable {
 // MARK: - Operators
 public extension Time {
 
+    /// Adds seconds to a time of day, wrapping past midnight. The result is rounded down to a whole second.
     static func + (lhs: Time, rhs: TimeInterval) -> Time {
         .init(interval: lhs.timeInterval + rhs)
     }
 
+    /// Subtracts seconds from a time of day, wrapping before midnight: midnight minus one second is
+    /// `23:59:59`. The result is rounded down to a whole second.
     static func - (lhs: Time, rhs: TimeInterval) -> Time {
         .init(interval: lhs.timeInterval - rhs)
     }
 
+    /// Adds two times as offsets from midnight, wrapping past midnight.
     static func + (lhs: Time, rhs: Time) -> Time {
         .init(interval: lhs.timeInterval + rhs.timeInterval)
     }
 
+    /// Subtracts two times as offsets from midnight. The result stops at `00:00:00` and does not wrap.
     static func - (lhs: Time, rhs: Time) -> Time {
         .init(interval: max(0, lhs.timeInterval - rhs.timeInterval))
     }
@@ -89,6 +94,7 @@ extension Time: FormEncodable {
         return RoundTripSupport.isoTimeFormatter.string(from: date)
     }
 
+    /// Returns the time as `HH:mm:ss`.
     public func formEncodableValue() -> String {
         asString ?? "00:00:00"
     }
@@ -96,6 +102,7 @@ extension Time: FormEncodable {
 
 // MARK: - Comparable
 extension Time: Comparable {
+    /// Orders times within one day, starting at midnight.
     public static func < (lhs: Time, rhs: Time) -> Bool {
         lhs.timeInterval < rhs.timeInterval
     }
@@ -132,6 +139,7 @@ extension Time: Codable {
 
 public extension Date {
 
+    /// Returns the time of day of this date in a time zone, without fractions of a second.
     func asTime(_ timeZone: TimeZone) -> Time {
         var calendar = RoundTripSupport.posixCalendar
         calendar.timeZone = timeZone
@@ -144,22 +152,30 @@ public extension Date {
 
 public extension Time {
 
+    /// The current time of day in GMT. See ``monotonic(tz:)`` for the clock it reads.
     static var monotonic: Time {
         .monotonic()
     }
 
+    /// Midnight, `00:00:00`.
     static var startOfDay: Time {
         .init(hours: 0, minutes: 0, seconds: 0)
     }
 
+    /// Noon, `12:00:00`.
     static var noon: Time {
         .init(hours: 12, minutes: 00, seconds: 00)
     }
 
+    /// The last whole second of the day, `23:59:59`.
     static var endOfDay: Time {
         .init(hours: 23, minutes: 59, seconds: 59)
     }
 
+    /// Returns the current time of day in a time zone.
+    ///
+    /// It reads the Kronos clock when the app has synchronized it, and the device clock otherwise.
+    /// RoundTrip does not start a synchronization. watchOS and Linux always use the device clock.
     static func monotonic(tz: TimeZone = .gmt) -> Time {
         Date.monotonic.asTime(tz)
     }

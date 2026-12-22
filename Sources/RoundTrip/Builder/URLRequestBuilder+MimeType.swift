@@ -99,6 +99,10 @@ public extension URLRequestBuilder {
             rawValue
         }
 
+        /// Returns the MIME type for a file extension without its dot, such as `pdf`.
+        ///
+        /// The match is case-sensitive against lowercase extensions. An extension that is not known,
+        /// `PDF` included, gives ``URLRequestBuilder/MimeType/binary``.
         public static func mimeType(forExtension fileExtension: String) -> MimeType {
             extensionMap[fileExtension] ?? .binary
         }
@@ -132,6 +136,7 @@ public extension URLRequestBuilder {
         ]
 
         #if canImport(UniformTypeIdentifiers)
+            /// The Uniform Type Identifier that the system associates with this MIME type, if any.
             public var universalType: UTType? {
                 .init(mimeType: rawValue)
             }

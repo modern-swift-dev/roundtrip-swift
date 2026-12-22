@@ -11,7 +11,9 @@ import Foundation
 /// ```
 public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable, Sendable, ExpressibleByDictionaryLiteral, Equatable {
 
+    /// The language code that a value is stored under.
     public typealias Key = Locale.LanguageCode
+    /// The type of the localized values.
     public typealias Value = ValueType
 
     /// Internal storage for localized values
@@ -50,11 +52,13 @@ public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable,
         }
     }
 
+    /// Encodes an object whose keys are language code identifiers, such as `{"en": "Hello"}`.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(data)
     }
 
+    /// Decodes an object whose keys are language code identifiers. The keys are not validated.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         data = try container.decode([String: ValueType].self)

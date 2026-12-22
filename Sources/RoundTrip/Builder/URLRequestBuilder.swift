@@ -190,6 +190,9 @@ public extension URLRequestBuilder {
 
 // MARK: - URLRequestConvertible
 extension URLRequestBuilder: URLRequestConvertible {
+    /// Returns the result of ``build()``. Both arguments are ignored, so set the host on the builder.
+    ///
+    /// - throws: `ApiError.requestEncodingFailed` when the components do not form a URL.
     public func buildRequest(baseUrl _: URL?, encoder _: JSONEncoder) throws -> URLRequest {
         guard let result = build() else {
             throw ApiError.requestEncodingFailed

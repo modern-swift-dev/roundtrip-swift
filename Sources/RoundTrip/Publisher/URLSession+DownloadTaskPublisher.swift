@@ -24,15 +24,24 @@
         /// The Download Task Publisher
         struct DownloadTaskPublisher: Publisher {
 
+            /// The destination of the file and the response. The status code is not checked.
             public typealias Output = (url: URL, response: URLResponse)
+            /// The transport error, the error from moving the file, or `URLError(.badServerResponse)` when
+            /// there is no response.
             public typealias Failure = any Error
 
+            /// Where the downloaded file is moved. The download fails when a file is already there.
             public let destination: URL
+            /// The request to send.
             public let request: URLRequest
+            /// The session that runs the task.
             public let session: URLSession
+            /// The parent of the task's progress. Its `totalUnitCount` is not changed.
             public let progress: Progress?
+            /// The units of ``progress`` that this download takes.
             public let pendingUnitCount: Int64
 
+            /// Creates a publisher. No task starts until a subscriber requests a value.
             public init(request: URLRequest, destination: URL, session: URLSession, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
                 self.request = request
                 self.session = session
@@ -41,6 +50,7 @@
                 self.pendingUnitCount = pendingUnitCount
             }
 
+            /// Gives the subscriber a subscription. Each subscriber starts its own download.
             public func receive<S: Subscriber & Sendable>(subscriber: S) where DownloadTaskPublisher.Failure == S.Failure,
                 DownloadTaskPublisher.Output == S.Input {
                 let subscription = DownloadTaskSubscription(

@@ -16,6 +16,8 @@ public protocol URLRequestConvertible {
 
 /// Simple extension for cleaner code
 extension URL: URLRequestConvertible {
+    /// Returns a `GET` request for this URL. Both arguments are ignored, so a relative URL is not
+    /// resolved against `baseUrl`.
     public func buildRequest(baseUrl _: URL?, encoder _: JSONEncoder) throws -> URLRequest {
         URLRequest(url: self)
     }
@@ -23,6 +25,7 @@ extension URL: URLRequestConvertible {
 
 /// Simple extension for cleaner code
 extension URLRequest: URLRequestConvertible {
+    /// Returns the request unchanged. Both arguments are ignored.
     public func buildRequest(baseUrl _: URL?, encoder _: JSONEncoder) throws -> URLRequest {
         self
     }

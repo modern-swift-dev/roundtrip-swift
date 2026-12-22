@@ -83,10 +83,13 @@ public final class HttpClient: Sendable {
         return ApiResponse(data: rawResponse.0, response: rawResponse.1)
     }
 
-    // Execute an `URLRequestConvertible` as a `URLSession.DataTaskPublisher`
-    // - parameter request: The URLRequestConvertible to execute
-    // - returns: The publisher for this task.
     #if canImport(Combine)
+        /// Executes a request as a publisher that emits one ``ApiResponse``.
+        ///
+        /// The status code is not checked.
+        /// - parameter request: The request
+        /// - returns: The publisher. Transfer errors arrive as `ApiError.unknown`, and a request
+        ///   that cannot be built as `ApiError.requestEncodingFailed`.
         public func execute(request: any URLRequestConvertible) throws -> AnyPublisher<ApiResponse, ApiError> {
             do {
 
@@ -109,14 +112,18 @@ public final class HttpClient: Sendable {
     #endif
 
     // MARK: - Download
-    /// Download a file
-    ///
-    /// - parameter request: The URLRequestConvertible to execute
-    /// - parameter destination: The Place to put the file
-    /// - parameter progress: The progress for this download
-    /// - parameter pendingUnitCount: The progress value
-    /// - returns: The publisher for this task.
     #if canImport(Combine)
+        /// Downloads a file as a publisher that emits one ``ApiResponse``, whose `file` is
+        /// `destination`.
+        ///
+        /// The status code is not checked, so the body of an error response is saved too.
+        /// - parameter request: The request
+        /// - parameter destination: Where to move the file. The download fails when a file is
+        ///   already there.
+        /// - parameter progress: The parent of the task's progress
+        /// - parameter pendingUnitCount: The units of `progress` that this download takes
+        /// - returns: The publisher. Transfer and file errors arrive as `ApiError.unknown`, and a
+        ///   request that cannot be built as `ApiError.requestEncodingFailed`.
         public func download(
             request: any URLRequestConvertible,
             destination: URL,
@@ -360,6 +367,7 @@ public final class HttpClient: Sendable {
 /// It only logs errors and metrics from URLSession callbacks.
 public class HttpClientDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
+    /// Logs the error of a failed task, with its method and path.
     public func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         if let error {
             let method = task.currentRequest?.httpMethod ?? "??"
@@ -370,6 +378,8 @@ public class HttpClientDelegate: NSObject, URLSessionTaskDelegate, @unchecked Se
 
     // Log performance information for the application HTTP Request
     #if !os(Linux)
+        /// When debug logging is enabled, logs the status, method, path, response size and duration.
+        /// The query is left out, because it can hold credentials.
         public func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
             guard RoundTripSupport.isDebugLoggingEnabled else {
                 return
