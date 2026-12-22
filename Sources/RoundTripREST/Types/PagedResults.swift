@@ -46,13 +46,19 @@ public struct PagedResults<T: Codable & Sendable>: Codable, Sendable {
         self.results = results
     }
 
+    /// The JSON keys of a page.
     public enum CodingKeys: String, CodingKey {
+        /// The key of ``PagedResults/count``.
         case count
+        /// The key of ``PagedResults/next``.
         case next
+        /// The key of ``PagedResults/results``.
         case results
+        /// The key of ``PagedResults/hasNext``. It is neither encoded nor decoded.
         case hasNext
     }
 
+    /// Encodes `count`, `next` and `results`, leaving out `nil` values. `hasNext` is not encoded.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: PagedResults<T>.CodingKeys.self)
         try container.encodeIfPresent(count, forKey: .count)
@@ -60,6 +66,8 @@ public struct PagedResults<T: Codable & Sendable>: Codable, Sendable {
         try container.encode(results, forKey: .results)
     }
 
+    /// Decodes a page. `results` is required. ``hasNext`` is computed from `next` and `results`;
+    /// a `hasNext` key in the JSON is ignored.
     public init(from decoder: any Decoder) throws {
         let container: KeyedDecodingContainer<PagedResults<T>.CodingKeys> = try decoder.container(keyedBy: PagedResults<T>.CodingKeys.self)
         count = try container.decodeIfPresent(Int.self, forKey: PagedResults<T>.CodingKeys.count)

@@ -41,7 +41,9 @@ public struct ServerSentEvent: Sendable, Hashable {
 /// Cancelling the iterating task closes the connection. Otherwise the connection stays open
 /// until the sequence and its iterators are released.
 public struct ServerSentEvents: AsyncSequence {
+    /// The events of the stream.
     public typealias Element = ServerSentEvent
+    /// The error of a stream that fails while it is read.
     public typealias Failure = any Error
 
     package static let mimeType = "text/event-stream"
@@ -117,6 +119,7 @@ public struct ServerSentEvents: AsyncSequence {
         }
     }
 
+    /// Creates an iterator over the events. Iterate a stream once.
     public func makeAsyncIterator() -> AsyncIterator {
         AsyncIterator(bytes: bytes.makeAsyncIterator(), task: bytes.task)
     }
@@ -132,10 +135,16 @@ public struct ServerSentEvents: AsyncSequence {
             self.task = task
         }
 
+        /// Waits for the next event.
+        ///
+        /// - returns: The event, or `nil` when the server closed the stream.
+        /// - throws: The transfer error, not mapped to an `ApiError`, or the cancellation of the task.
+        ///   The connection closes.
         public mutating func next() async throws -> ServerSentEvent? {
             try await next(isolation: nil)
         }
 
+        /// Waits for the next event on the caller's actor. Behaves as ``next()``.
         public mutating func next(isolation actor: isolated (any Actor)?) async throws -> ServerSentEvent? {
             do {
                 while let byte = try await bytes.next(isolation: actor) {

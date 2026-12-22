@@ -50,6 +50,7 @@ extension TimelessDate: FormEncodable {
         return RoundTripSupport.isoDateFormatter.string(from: date)
     }
 
+    /// Returns the date as `yyyy-MM-dd`.
     public func formEncodableValue() -> String {
         asString ?? "0001-01-01"
     }
@@ -57,6 +58,7 @@ extension TimelessDate: FormEncodable {
 
 // MARK: - Comparable
 extension TimelessDate: Comparable {
+    /// Orders dates by the calendar day they name.
     public static func < (lhs: TimelessDate, rhs: TimelessDate) -> Bool {
         lhs.asDate?.timeIntervalSinceReferenceDate ?? 0 < rhs.asDate?.timeIntervalSinceReferenceDate ?? 0
     }
@@ -64,6 +66,8 @@ extension TimelessDate: Comparable {
 
 // MARK: - Equatable
 extension TimelessDate: Equatable {
+    /// Returns whether both values name the same calendar day. Components out of range roll over,
+    /// so 2024-01-32 equals 2024-02-01.
     public static func == (lhs: TimelessDate, rhs: TimelessDate) -> Bool {
         lhs.asDate?.timeIntervalSinceReferenceDate ?? 0 == rhs.asDate?.timeIntervalSinceReferenceDate ?? 0
     }
@@ -71,6 +75,7 @@ extension TimelessDate: Equatable {
 
 // MARK: - Hashable
 public extension TimelessDate {
+    /// Hashes the calendar day, so that equal values have equal hashes.
     func hash(into hasher: inout Hasher) {
         hasher.combine(asDate?.timeIntervalSinceReferenceDate ?? 0)
     }
@@ -127,22 +132,40 @@ public extension Date {
 
 public extension TimelessDate {
 
+    /// Today's date in GMT. See ``monotonic(_:)``.
     static var monotonic: TimelessDate {
         .monotonic()
     }
 
+    /// `0001-01-01`, the day of `Date.distantPast` in GMT.
     static var distantPast: TimelessDate {
         Date.distantPast.asTimelessDate(.gmt)
     }
 
+    /// `4001-01-01`, the day of `Date.distantFuture` in GMT.
     static var distantFuture: TimelessDate {
         Date.distantFuture.asTimelessDate(.gmt)
     }
 
+    /// Returns today's date in a time zone.
+    ///
+    /// It reads the Kronos clock when the app has synchronized it, and the device clock otherwise.
+    /// watchOS and Linux always use the device clock.
     static func monotonic(_ tz: TimeZone = .gmt) -> TimelessDate {
         Date.monotonic.asTimelessDate(tz)
     }
 
+    /// Returns the interval from one time to another, starting on this date.
+    ///
+    /// - parameter start: The start time on this date.
+    /// - parameter end: The end time. When it is earlier than `start`, it is on the following day.
+    /// - parameter calendar: The calendar that reads the date components.
+    /// - parameter timeZone: The time zone of the date and times.
+    /// - parameter disallowFutureInterval: Moves the interval back by one day when it starts after
+    ///   the current time.
+    /// - returns: The interval, or `nil` when the calendar cannot make the dates.
+    /// - warning: A start time that a daylight saving change skips moves forward. When that puts it
+    ///   after the end, creating the `DateInterval` traps.
     func interval(
         start: Time,
         end: Time,

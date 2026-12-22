@@ -17,7 +17,9 @@ import Synchronization
 ///
 /// Releasing the socket and its iterators closes the connection with `goingAway`.
 public final class WebSocketConnection: AsyncSequence, Sendable {
+    /// The messages of the connection.
     public typealias Element = Message
+    /// The error of a connection that fails without a close frame.
     public typealias Failure = any Error
 
     /// A WebSocket data message.
@@ -131,6 +133,7 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         #endif
     }
 
+    /// Creates an iterator that receives from this connection. Iterate from one task at a time.
     public func makeAsyncIterator() -> AsyncIterator {
         AsyncIterator(socket: self)
     }
@@ -143,6 +146,11 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
             self.socket = socket
         }
 
+        /// Waits for the next message.
+        ///
+        /// - returns: The message, or `nil` once the connection has closed.
+        /// - throws: `CancellationError` when the calling task is cancelled, which closes the connection,
+        ///   or the transport error when the connection fails without a close frame.
         public mutating func next() async throws -> Message? {
             try await socket.receive()
         }

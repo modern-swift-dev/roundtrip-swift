@@ -64,6 +64,11 @@ public enum ApiError: Error {
 
 public extension Error {
 
+    /// This error as an ``ApiError``.
+    ///
+    /// An ``ApiError`` is returned unchanged. A `URLError` is mapped by its code, for example to
+    /// `networkUnreachable`, `insecureConnection`, `responseDecodingFailed` or `cancelled`.
+    /// A `CancellationError` becomes `cancelled`. Anything else becomes `unknown`.
     var asApiError: ApiError {
         if let error = self as? ApiError {
             return error

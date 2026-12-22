@@ -141,6 +141,10 @@ public struct ApiResponse: Sendable {
         (500 ..< 600).contains(statusCode)
     }
 
+    /// Decodes ``data`` as JSON, with ISO 8601 dates and Base64 data.
+    ///
+    /// - returns: The value, or `nil` when there is no data or it cannot be decoded. The decoding
+    ///   error is logged and not returned. The status code is not checked.
     public func payloadAs<T: Decodable>(_: T.Type) -> T? {
         guard let data else {
             return nil
@@ -153,6 +157,10 @@ public struct ApiResponse: Sendable {
         }
     }
 
+    /// Checks that ``statusCode`` is one of the accepted codes.
+    ///
+    /// - parameter validStatusCode: The accepted codes.
+    /// - throws: `ApiError.invalidStatusCode` with the status code and this response.
     public func checkForStatusCodeValidity(validStatusCode: [Int]) throws {
         if !validStatusCode.contains(statusCode) {
             throw ApiError.invalidStatusCode(statusCode, self)
