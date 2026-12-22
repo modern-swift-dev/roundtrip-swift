@@ -4,7 +4,7 @@ RoundTrip provides HTTP request construction and async URLSession operations for
 
 ## Platform support
 
-RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux with Swift 6.3. CI tests Linux in the `swift:6.3` Docker image.
+RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux with Swift 6.3. CI tests Linux in the `swift:6.4` Docker image.
 
 On Linux, the async API is available: `HttpClient`, `RestClient`, `NetworkService`, `RestClientProtocol`, `NetworkServiceProtocol`, `ApiError`, `ApiOperationResult`, `ServerSentEvents` and `WebSocketConnection`. This API stays Apple-only:
 
