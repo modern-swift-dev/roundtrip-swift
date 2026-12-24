@@ -147,7 +147,7 @@
                 session.invalidateAndCancel()
             }
             var client: WSSClient? = WSSClient(task: task)
-            weak var weakClient = client
+            weak let weakClient = client
             #expect(weakClient != nil)
             client = nil
             #expect(weakClient == nil)
