@@ -6,29 +6,29 @@ import Testing
 
     // MARK: - Initialization Tests
 
-    @Test func initWithValidValues() {
+    @Test func `init with valid values`() {
         let time = Time(hours: 10, minutes: 30, seconds: 45)
         #expect(time.hours == 10)
         #expect(time.minutes == 30)
         #expect(time.seconds == 45)
     }
 
-    @Test func initClampsHours() {
+    @Test func `init clamps hours`() {
         let time = Time(hours: 25, minutes: 30, seconds: 45)
         #expect(time.hours == 23)
     }
 
-    @Test func initClampsMinutes() {
+    @Test func `init clamps minutes`() {
         let time = Time(hours: 10, minutes: 60, seconds: 45)
         #expect(time.minutes == 59)
     }
 
-    @Test func initClampsSeconds() {
+    @Test func `init clamps seconds`() {
         let time = Time(hours: 10, minutes: 30, seconds: 60)
         #expect(time.seconds == 59)
     }
 
-    @Test func initWithZeros() {
+    @Test func `init with zeros`() {
         let time = Time(hours: 0, minutes: 0, seconds: 0)
         #expect(time.hours == 0)
         #expect(time.minutes == 0)
@@ -37,7 +37,7 @@ import Testing
 
     // MARK: - TimeInterval Initialization Tests
 
-    @Test func initFromTimeInterval() {
+    @Test func `init from time interval`() {
         // 1 hour, 30 minutes, 45 seconds = 5445 seconds
         let interval: TimeInterval = 5445
         let time = Time(interval: interval)
@@ -46,7 +46,7 @@ import Testing
         #expect(time.seconds == 45)
     }
 
-    @Test func initFromZeroTimeInterval() {
+    @Test func `init from zero time interval`() {
         let time = Time(interval: 0)
         #expect(time.hours == 0)
         #expect(time.minutes == 0)
@@ -55,32 +55,32 @@ import Testing
 
     // MARK: - TimeInterval Property Tests
 
-    @Test func timeInterval() {
+    @Test func `time interval`() {
         let time = Time(hours: 1, minutes: 30, seconds: 45)
         // 1*3600 + 30*60 + 45 = 5445
         #expect(time.timeInterval == 5445)
     }
 
-    @Test func timeIntervalZero() {
+    @Test func `time interval zero`() {
         let time = Time(hours: 0, minutes: 0, seconds: 0)
         #expect(time.timeInterval == 0)
     }
 
     // MARK: - Operator Tests
 
-    @Test func addTimeInterval() {
+    @Test func `add time interval`() {
         let time = Time(hours: 1, minutes: 0, seconds: 0)
         let result = time + 3600.0 // Add 1 hour
         #expect(result.hours == 2)
     }
 
-    @Test func subtractTimeInterval() {
+    @Test func `subtract time interval`() {
         let time = Time(hours: 2, minutes: 0, seconds: 0)
         let result = time - 3600.0 // Subtract 1 hour
         #expect(result.hours == 1)
     }
 
-    @Test func addTime() {
+    @Test func `add time`() {
         let time1 = Time(hours: 1, minutes: 20, seconds: 0)
         let time2 = Time(hours: 0, minutes: 30, seconds: 0)
         let result = time1 + time2
@@ -89,7 +89,7 @@ import Testing
         #expect(result.minutes == 50)
     }
 
-    @Test func subtractTime() {
+    @Test func `subtract time`() {
         let time1 = Time(hours: 2, minutes: 30, seconds: 0)
         let time2 = Time(hours: 1, minutes: 0, seconds: 0)
         let result = time1 - time2
@@ -99,19 +99,19 @@ import Testing
 
     // MARK: - Comparable Tests
 
-    @Test func lessThan() {
+    @Test func `less than`() {
         let time1 = Time(hours: 1, minutes: 0, seconds: 0)
         let time2 = Time(hours: 2, minutes: 0, seconds: 0)
         #expect(time1 < time2)
     }
 
-    @Test func greaterThan() {
+    @Test func `greater than`() {
         let time1 = Time(hours: 2, minutes: 0, seconds: 0)
         let time2 = Time(hours: 1, minutes: 0, seconds: 0)
         #expect(time1 > time2)
     }
 
-    @Test func equalTo() {
+    @Test func `equal to`() {
         let time1 = Time(hours: 1, minutes: 30, seconds: 45)
         let time2 = Time(hours: 1, minutes: 30, seconds: 45)
         #expect(time1 == time2)
@@ -119,13 +119,13 @@ import Testing
 
     // MARK: - FormEncodable Tests
 
-    @Test func formEncodableValue() {
+    @Test func `form encodable value`() {
         let time = Time(hours: 10, minutes: 30, seconds: 45)
         let result = time.formEncodableValue()
         #expect(result.contains("10") || result.contains("30") || result.contains("45"))
     }
 
-    @Test func asString() {
+    @Test func `as string`() {
         let time = Time(hours: 10, minutes: 30, seconds: 45)
         let result = time.asString
         #expect(result != nil)
@@ -133,7 +133,7 @@ import Testing
 
     // MARK: - Codable Tests
 
-    @Test func encodeAndDecode() throws {
+    @Test func `encode and decode`() throws {
         let time = Time(hours: 14, minutes: 30, seconds: 0)
         let encoder = JSONEncoder()
         let data = try encoder.encode(time)
@@ -146,7 +146,7 @@ import Testing
         #expect(decoded.seconds == 0)
     }
 
-    @Test func decodeFromValidString() throws {
+    @Test func `decode from valid string`() throws {
         let json = Data(#""14:30:00""#.utf8)
         let decoder = JSONDecoder()
         let time = try decoder.decode(Time.self, from: json)
@@ -156,7 +156,7 @@ import Testing
         #expect(time.seconds == 0)
     }
 
-    @Test func decodeFromInvalidStringThrows() throws {
+    @Test func `decode from invalid string throws`() throws {
         let json = Data(#""invalid""#.utf8)
         let decoder = JSONDecoder()
 
@@ -170,7 +170,7 @@ import Testing
 
     // MARK: - asDate Tests
 
-    @Test func asDateWithUTC() {
+    @Test func `as date with UTC`() {
         let time = Time(hours: 12, minutes: 0, seconds: 0)
         let date = time.asDate(timeZone: .gmt)
         #expect(date != nil)
@@ -178,7 +178,7 @@ import Testing
 
     // MARK: - Static Properties Tests
 
-    @Test func startOfDay() {
+    @Test func `start of day`() {
         let time = Time.startOfDay
         #expect(time.hours == 0)
         #expect(time.minutes == 0)
@@ -192,7 +192,7 @@ import Testing
         #expect(time.seconds == 0)
     }
 
-    @Test func endOfDay() {
+    @Test func `end of day`() {
         let time = Time.endOfDay
         #expect(time.hours == 23)
         #expect(time.minutes == 59)
@@ -207,14 +207,14 @@ import Testing
         #expect(time.seconds <= 59)
     }
 
-    @Test func monotonicWithTimeZone() {
+    @Test func `monotonic with time zone`() {
         let time = Time.monotonic(tz: .gmt)
         #expect(time.hours <= 23)
     }
 
     // MARK: - Date Extension Tests
 
-    @Test func dateAsTime() {
+    @Test func `date as time`() {
         let date = Date(timeIntervalSince1970: 43200) // 12:00:00 UTC
         let time = date.asTime(.gmt)
         #expect(time.hours == 12)

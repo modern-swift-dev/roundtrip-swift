@@ -29,7 +29,7 @@
 
             // MARK: - DataTaskPublisher Adapter Tests
 
-            @Test func dataTaskPublisherAdaptWithAdapter() async throws {
+            @Test func `data task publisher adapt with adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/data"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -60,7 +60,7 @@
                 #expect((result.response as? HTTPURLResponse)?.statusCode == 200)
             }
 
-            @Test func dataTaskPublisherAdaptWithNilAdapter() async throws {
+            @Test func `data task publisher adapt with nil adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/data-nil"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -92,7 +92,7 @@
 
             // MARK: - DownloadTaskPublisher Adapter Tests
 
-            @Test func downloadTaskPublisherAdaptWithAdapter() async throws {
+            @Test func `download task publisher adapt with adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/download-adapt"))
                 let responseData = try #require("download content".data(using: .utf8))
 
@@ -132,7 +132,7 @@
                 #expect((result.response as? HTTPURLResponse)?.statusCode == 200)
             }
 
-            @Test func downloadTaskPublisherAdaptWithNilAdapter() async throws {
+            @Test func `download task publisher adapt with nil adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/download-nil"))
                 let responseData = try #require("download content".data(using: .utf8))
 
@@ -173,7 +173,7 @@
 
             // MARK: - DataUploadTaskPublisher Adapter Tests
 
-            @Test func dataUploadTaskPublisherAdaptWithAdapter() async throws {
+            @Test func `data upload task publisher adapt with adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload-adapt"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -206,7 +206,7 @@
                 #expect((result.response as? HTTPURLResponse)?.statusCode == 200)
             }
 
-            @Test func dataUploadTaskPublisherAdaptWithNilAdapter() async throws {
+            @Test func `data upload task publisher adapt with nil adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload-nil"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -240,7 +240,7 @@
 
             // MARK: - FileUploadTaskPublisher Adapter Tests
 
-            @Test func fileUploadTaskPublisherAdaptWithAdapter() async throws {
+            @Test func `file upload task publisher adapt with adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/file-upload-adapt"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -282,7 +282,7 @@
                 #expect((result.response as? HTTPURLResponse)?.statusCode == 200)
             }
 
-            @Test func fileUploadTaskPublisherAdaptWithNilAdapter() async throws {
+            @Test func `file upload task publisher adapt with nil adapter`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/file-upload-nil"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 

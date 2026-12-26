@@ -11,7 +11,7 @@
     @MainActor @Suite(.serialized) struct WSSClientTests {
 
         @available(*, deprecated)
-        @Test func keepAliveConfigStoresEnabledAndDelay() {
+        @Test func `keep alive config stores enabled and delay`() {
             let config = WSSClient.KeepAliveConfig(enabled: true, delay: 12.5)
 
             #expect(config.enabled)
@@ -19,7 +19,7 @@
         }
 
         @available(*, deprecated)
-        @Test func delegateOpenAndClosePublishEventsAndUpdateState() async throws {
+        @Test func `delegate open and close publish events and update state`() async throws {
             let (session, task) = try makeWebSocketTask()
             defer {
                 task.cancel(with: .goingAway, reason: nil)
@@ -64,7 +64,7 @@
 
         #if !os(watchOS)
             @available(*, deprecated)
-            @Test(.timeLimit(.minutes(1))) func lostConnectionDisconnectsAndStopsKeepAlive() async throws {
+            @Test(.timeLimit(.minutes(1))) func `lost connection disconnects and stops keep alive`() async throws {
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request)
                     // Drop the connection without a close frame once the client is connected.
@@ -112,7 +112,7 @@
         #endif
 
         @available(*, deprecated)
-        @Test func disconnectedClientIgnoresOutboundActions() throws {
+        @Test func `disconnected client ignores outbound actions`() throws {
             let (session, task) = try makeWebSocketTask()
             defer {
                 task.cancel(with: .goingAway, reason: nil)
@@ -140,7 +140,7 @@
         }
 
         @available(*, deprecated)
-        @Test func releasingClientReleasesDelegateOwnership() throws {
+        @Test func `releasing client releases delegate ownership`() throws {
             let (session, task) = try makeWebSocketTask()
             defer {
                 task.cancel()

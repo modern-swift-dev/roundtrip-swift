@@ -5,7 +5,7 @@ import Testing
 @Suite(.serialized) struct PagedResultsTests {
     struct Item: Codable, Sendable, Equatable { let id: Int; let name: String }
 
-    @Test func initializationDerivesHasNext() throws {
+    @Test func `initialization derives has next`() throws {
         let next = try #require(URL(string: "https://api.example.com/items?page=2"))
         let items = [Item(id: 1, name: "One")]
         #expect(PagedResults(count: 100, next: next, hasNext: true, results: items).hasNext)
@@ -16,7 +16,7 @@ import Testing
         #expect(single.next == nil)
     }
 
-    @Test func decodesAndEncodes() throws {
+    @Test func `decodes and encodes`() throws {
         let json = #"{"count":100,"next":"https:\/\/api.example.com\/items?page=2","results":[{"id":1,"name":"One"}]}"#
         let data = try #require(json.data(using: .utf8))
         let decoded = try JSONDecoder().decode(PagedResults<Item>.self, from: data)
@@ -28,7 +28,7 @@ import Testing
         #expect(roundTripped.next == decoded.next)
     }
 
-    @Test func decodesWithoutOptionalValues() throws {
+    @Test func `decodes without optional values`() throws {
         let data = try #require(#"{"results":[]}"#.data(using: .utf8))
         let page = try JSONDecoder().decode(PagedResults<Item>.self, from: data)
         #expect(page.count == nil)

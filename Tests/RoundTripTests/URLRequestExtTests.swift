@@ -7,13 +7,13 @@ import Testing
 
 @Suite(.serialized) struct URLRequestExtTests {
 
-    @Test func addHeaderWithName() throws {
+    @Test func `add header with name`() throws {
         var request = URLRequest(url: try testURL())
         request.add(header: "value", named: "X-Custom-Header")
         #expect(request.value(forHTTPHeaderField: "X-Custom-Header") == "value")
     }
 
-    @Test func addMultipleHeaders() throws {
+    @Test func `add multiple headers`() throws {
         var request = URLRequest(url: try testURL())
         request.add(header: "value1", named: "Header1")
         request.add(header: "value2", named: "Header2")
@@ -21,7 +21,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Header2") == "value2")
     }
 
-    @Test func addHeaderOverwritesPrevious() throws {
+    @Test func `add header overwrites previous`() throws {
         var request = URLRequest(url: try testURL())
         request.add(header: "first", named: "X-Header")
         request.add(header: "second", named: "X-Header")

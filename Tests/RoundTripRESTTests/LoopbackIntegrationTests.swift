@@ -24,7 +24,7 @@
 
         // MARK: REST
 
-        @Test func executesRequestAndDecodesResponse() async throws {
+        @Test func `executes request and decodes response`() async throws {
             let received = Mutex<LoopbackRequest?>(nil)
             let server = try LoopbackServer.start { request, connection in
                 received.withLock { $0 = request }
@@ -48,7 +48,7 @@
             #expect(request.header("X-Test") == "value")
         }
 
-        @Test func rejectsUnexpectedStatusWithResponse() async throws {
+        @Test func `rejects unexpected status with response`() async throws {
             let server = try LoopbackServer.start { _, connection in
                 try connection.respond(status: 404, body: Data("missing".utf8))
             }
@@ -64,7 +64,7 @@
             }
         }
 
-        @Test func refreshesExpiredAccessTokenAndRetries() async throws {
+        @Test func `refreshes expired access token and retries`() async throws {
             let server = try LoopbackServer.start { request, connection in
                 if request.header("Authorization") == "Bearer fresh" {
                     try connection.respond(status: 200, body: Data(#"{"id":1,"name":"one"}"#.utf8))
@@ -82,7 +82,7 @@
             #expect(result.value == Item(id: 1, name: "one"))
         }
 
-        @Test func postMultipartRequestCarriesItsBody() async throws {
+        @Test func `post multipart request carries its body`() async throws {
             let received = Mutex<[LoopbackRequest]>([])
             let server = try LoopbackServer.start { request, connection in
                 received.withLock { $0.append(request) }
@@ -114,7 +114,7 @@
 
         // MARK: Server-sent events
 
-        @Test func streamsServerSentEvents() async throws {
+        @Test func `streams server sent events`() async throws {
             let received = Mutex<LoopbackRequest?>(nil)
             let server = try LoopbackServer.start { request, connection in
                 received.withLock { $0 = request }
@@ -143,7 +143,7 @@
             #expect(received.withLock { $0?.header("Accept") } == "text/event-stream")
         }
 
-        @Test func deliversEventsBeforeStreamEndsAndCancellingClosesConnection() async throws {
+        @Test func `delivers events before stream ends and cancelling closes connection`() async throws {
             let (closed, closedContinuation) = AsyncStream<Void>.makeStream()
             let server = try LoopbackServer.start { _, connection in
                 try connection.writeHead(status: 200, headers: ["Content-Type": "text/event-stream"])
@@ -177,7 +177,7 @@
             }
         }
 
-        @Test func rejectsEventStreamStatusWithBody() async throws {
+        @Test func `rejects event stream status with body`() async throws {
             let server = try LoopbackServer.start { _, connection in
                 try connection.respond(status: 401, body: Data("denied".utf8))
             }
@@ -197,7 +197,7 @@
 
         /// A chat exchange as a generated message channel runs it: JSON text frames both ways, then
         /// a close frame whose code and reason end the channel.
-        @Test func exchangesMessagesUntilServerCloses() async throws {
+        @Test func `exchanges messages until server closes`() async throws {
             let server = try LoopbackServer.start { request, connection in
                 try connection.acceptWebSocket(request)
                 try connection.writeText(#"{"type":"welcome"}"#)
@@ -241,7 +241,7 @@
             #expect(socket.closeReason == Data("bye".utf8))
         }
 
-        @Test func deliversLargeMessageWhole() async throws {
+        @Test func `delivers large message whole`() async throws {
             let message = String(repeating: "a", count: 64 * 1024)
             let server = try LoopbackServer.start { request, connection in
                 try connection.acceptWebSocket(request)
@@ -268,7 +268,7 @@
             #expect(lengths == [message.utf8.count])
         }
 
-        @Test func clientCloseSendsCodeAndReason() async throws {
+        @Test func `client close sends code and reason`() async throws {
             // The close frame the server receives, or `nil` when the connection ends without one.
             let (closeFrames, closeContinuation) = AsyncStream<LoopbackConnection.Frame?>.makeStream()
             let server = try LoopbackServer.start { request, connection in
@@ -307,7 +307,7 @@
             }
         }
 
-        @Test func rejectedWebSocketHandshakeThrowsStatus() async throws {
+        @Test func `rejected web socket handshake throws status`() async throws {
             let server = try LoopbackServer.start { _, connection in
                 try connection.respond(status: 401, headers: ["X-Request-ID": "request-1"])
             }

@@ -111,14 +111,14 @@
             )
         }
 
-        @Test func createsRequestsAndAddsHeaders() throws {
+        @Test func `creates requests and adds headers`() throws {
             let request = try client(headers: ["X-Test": "value"]).createRequest(RESTRequest(path: "users"))
             #expect(request.url?.absoluteString == "https://rest-client.example.com/users")
             #expect(request.value(forHTTPHeaderField: "X-Test") == "value")
             #expect(throws: ApiError.self) { _ = try client(baseURL: nil).createRequest(RESTRequest(path: "users")) }
         }
 
-        @Test func requestHeadersOverrideDefaultHeaders() throws {
+        @Test func `request headers override default headers`() throws {
             let restClient = client(headers: ["accept": "application/json", "X-Test": "default"])
             let url = try #require(URL(string: "https://rest-client.example.com/users"))
             var custom = URLRequest(url: url)
@@ -135,7 +135,7 @@
             #expect(built.value(forHTTPHeaderField: "X-Test") == "default")
         }
 
-        @Test func executesRawAndDecodableResponses() async throws {
+        @Test func `executes raw and decodable responses`() async throws {
             let url = try #require(URL(string: "https://rest-client.example.com/users"))
             let data = Data(#"{"id":1,"name":"John"}"#.utf8)
             Mock(url: url, contentType: .json, statusCode: 200, data: [.get: data]).register()
@@ -146,7 +146,7 @@
             #expect(result.value == RESTResponse(id: 1, name: "John"))
         }
 
-        @Test func mapsInvalidStatusEmptyBodiesAndDecodeFailuresToAPIErrors() async throws {
+        @Test func `maps invalid status empty bodies and decode failures to API errors`() async throws {
             let url = try #require(URL(string: "https://rest-client.example.com/users"))
             let restClient = client()
             Mock(url: url, contentType: .json, statusCode: 404, data: [.get: Data()]).register()
@@ -157,7 +157,7 @@
             await #expect(throws: ApiError.self) { let _: ApiOperationResult<RESTResponse> = try await restClient.execute(request: RESTRequest(path: "users")) }
         }
 
-        @Test func invalidStatusPreservesResponseForExecuteUploadAndMultipart() async throws {
+        @Test func `invalid status preserves response for execute upload and multipart`() async throws {
             let body = Data("error body".utf8)
             let headers: [String: any Sendable] = ["X-Request-ID": "request-123"]
             let response = ApiResponse(status: 422, data: body, headers: headers)
@@ -217,7 +217,7 @@
             #expect(actualResponse?.headers["X-Request-ID"] as? String == "request-123", sourceLocation: sourceLocation)
         }
 
-        @Test func exposesAndRequiresAPIKey() async throws {
+        @Test func `exposes and requires API key`() async throws {
             let restClient = client(apiKey: "key")
             let apiKey = await restClient.apiKey()
             #expect(apiKey == "key")
@@ -226,7 +226,7 @@
             await #expect(throws: ApiError.self) { _ = try await client(apiKey: nil).requireApiKey() }
         }
 
-        @Test func forwardsApiErrorsToSubject() async throws {
+        @Test func `forwards api errors to subject`() async throws {
             let url = try #require(URL(string: "https://rest-client.example.com/users"))
             Mock(url: url, contentType: .json, statusCode: 500, data: [.get: Data()]).register()
             let subject = PassthroughSubject<ApiError, Never>()
@@ -237,7 +237,7 @@
             #expect(received)
         }
 
-        @Test func forwardsDecodingFailuresToSubjectOnce() async throws {
+        @Test func `forwards decoding failures to subject once`() async throws {
             let service = RESTStubNetworkService()
             let invalid = Data(#"{"invalid":true}"#.utf8)
             service.executeResponse = ApiResponse(status: 200, data: invalid)
@@ -270,7 +270,7 @@
             #expect(decodingFailures == 3)
         }
 
-        @Test func forwardsUploadTransportFailuresToSubject() async throws {
+        @Test func `forwards upload transport failures to subject`() async throws {
             let subject = PassthroughSubject<ApiError, Never>()
             var received: [ApiError] = []
             let cancellable = subject.sink { received.append($0) }
@@ -297,7 +297,7 @@
             }
         }
 
-        @Test func cleansMultipartBodyWhenRequestConstructionFails() async throws {
+        @Test func `cleans multipart body when request construction fails`() async throws {
             let builder = try #require(try MultipartBody.Builder())
             builder.addPart(name: "field", part: .init(name: "field", text: "value"))
             let body = try builder.build()
@@ -314,7 +314,7 @@
             #expect(!FileManager.default.fileExists(atPath: body.url.path))
         }
 
-        @Test func uploadsAndPostsMultipartBodiesWithStubService() async throws {
+        @Test func `uploads and posts multipart bodies with stub service`() async throws {
             let service = RESTStubNetworkService()
             service.uploadResponse = ApiResponse(status: 201, data: Data(#"{"id":7,"name":"Upload"}"#.utf8))
             let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("roundtrip-client-upload-\(UUID()).txt")

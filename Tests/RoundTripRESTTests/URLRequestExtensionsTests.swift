@@ -11,7 +11,7 @@ import Testing
         try #require(URL(string: "https://api.example.com/users"))
     }
 
-    @Test func initializesWithPathAndQuery() throws {
+    @Test func `initializes with path and query`() throws {
         let parameters: [String: any FormEncodable] = ["page": 1, "a&b c": "x&y=z"]
         let request = try URLRequest(url: url(), queryParams: parameters)
         #expect(request.url?.absoluteString.contains("page=1") == true)
@@ -20,7 +20,7 @@ import Testing
         #expect(try URLRequest(baseUrl: base, path: "/users", queryParams: nil).url == url())
     }
 
-    @Test func configuresHTTPMethodsAndHeaders() throws {
+    @Test func `configures HTTP methods and headers`() throws {
         var request = URLRequest(url: try url())
         request.post()
         request.put()
@@ -38,7 +38,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
     }
 
-    @Test func encodesCodableBodyAndJSONConveniences() throws {
+    @Test func `encodes codable body and JSON conveniences`() throws {
         struct Body: Codable, Equatable { let name: String; let value: Int }
         let body = Body(name: "test", value: 42)
         var request = URLRequest(url: try url())

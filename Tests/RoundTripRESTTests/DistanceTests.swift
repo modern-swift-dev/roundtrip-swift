@@ -3,64 +3,64 @@ import Foundation
 import Testing
 
 @Suite(.serialized) struct DistanceTests {
-    @Test func initWithFloatLiteral() {
+    @Test func `init with float literal`() {
         let distance: Distance = 42.5; #expect(distance.value == 42.5)
     }
 
-    @Test func initWithZeroFloatLiteral() {
+    @Test func `init with zero float literal`() {
         let distance: Distance = 0.0; #expect(distance.value == 0.0)
     }
 
-    @Test func initWithNegativeFloatLiteral() {
+    @Test func `init with negative float literal`() {
         let distance: Distance = -10.5; #expect(distance.value == -10.5)
     }
 
-    @Test func decodeFromDouble() throws {
+    @Test func `decode from double`() throws {
         let data = try #require("42.5".data(using: .utf8))
         #expect(try JSONDecoder().decode(Distance.self, from: data).value == 42.5)
     }
 
-    @Test func decodeFromString() throws {
+    @Test func `decode from string`() throws {
         let data = try #require("\"42.5\"".data(using: .utf8))
         #expect(try JSONDecoder().decode(Distance.self, from: data).value == 42.5)
     }
 
-    @Test func decodeFromInvalidString() throws {
+    @Test func `decode from invalid string`() throws {
         let data = try #require("\"not a number\"".data(using: .utf8))
         #expect(try JSONDecoder().decode(Distance.self, from: data).value == nil)
     }
 
-    @Test func decodeFromNull() throws {
+    @Test func `decode from null`() throws {
         let data = try #require("null".data(using: .utf8))
         #expect(try JSONDecoder().decode(Distance.self, from: data).value == nil)
     }
 
-    @Test func encodeDistance() throws {
+    @Test func `encode distance`() throws {
         let distance: Distance = 42.5
         let json = try #require(String(data: JSONEncoder().encode(distance), encoding: .utf8))
         #expect(json == "42.5")
     }
 
-    @Test func encodeNilDistance() throws {
+    @Test func `encode nil distance`() throws {
         let data = try #require("null".data(using: .utf8))
         let distance = try JSONDecoder().decode(Distance.self, from: data)
         let json = try #require(String(data: JSONEncoder().encode(distance), encoding: .utf8))
         #expect(json == "null")
     }
 
-    @Test func equalDistances() {
+    @Test func `equal distances`() {
         let one: Distance = 42.5; let two: Distance = 42.5; #expect(one == two)
     }
 
-    @Test func unequalDistances() {
+    @Test func `unequal distances`() {
         let one: Distance = 42.5; let two: Distance = 50.0; #expect(one != two)
     }
 
-    @Test func hashableDistance() {
+    @Test func `hashable distance`() {
         let one: Distance = 42.5; let two: Distance = 42.5; #expect(one.hashValue == two.hashValue)
     }
 
-    @Test func distanceCanBeUsedInSet() {
+    @Test func `distance can be used in set`() {
         let one: Distance = 42.5
         let two: Distance = 50.0
         let three: Distance = 42.5

@@ -10,7 +10,7 @@
 
         @Suite(.serialized) struct HttpRequestBuilderTests {
 
-            @Test func formBody() throws {
+            @Test func `form body`() throws {
                 let builder = try #require(URLRequestBuilder(string: "http://www.google.ca")?
                     .setMethod(.post)
                     .setBody(formEncoded: [

@@ -3,7 +3,7 @@ import RoundTrip
 import Testing
 
 struct DateTimeConversionTests {
-    @Test func concurrentDateAndTimeConversions() async throws {
+    @Test func `concurrent date and time conversions`() async throws {
         try await withThrowingTaskGroup(of: Void.self) { group in
             for index in 0 ..< 64 {
                 group.addTask {
@@ -25,7 +25,7 @@ struct DateTimeConversionTests {
         }
     }
 
-    @Test func timeZoneConversionDoesNotChangeUTCDefaults() throws {
+    @Test func `time zone conversion does not change UTC defaults`() throws {
         let east = try #require(TimeZone(secondsFromGMT: 9 * 3600))
         let west = try #require(TimeZone(secondsFromGMT: -7 * 3600))
         let instant = Date(timeIntervalSince1970: 0)

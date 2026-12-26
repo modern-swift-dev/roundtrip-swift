@@ -11,7 +11,7 @@
 
     @Suite(.serialized) struct RestClientServerSentEventsTests {
 
-        @Test(.timeLimit(.minutes(1))) func sendsBaseURLDefaultHeadersAndAccept() async throws {
+        @Test(.timeLimit(.minutes(1))) func `sends base URL default headers and accept`() async throws {
             let baseURL = Self.uniqueBaseURL()
             StreamURLProtocol.register(baseURL.appendingPathComponent("events")) { _ in .init() }
             let service = makeService()
@@ -26,7 +26,7 @@
             #expect(request.value(forHTTPHeaderField: "Accept") == "text/event-stream")
         }
 
-        @Test(.timeLimit(.minutes(1))) func deliversEventsBeforeStreamEnds() async throws {
+        @Test(.timeLimit(.minutes(1))) func `delivers events before stream ends`() async throws {
             let baseURL = Self.uniqueBaseURL()
             StreamURLProtocol.register(baseURL.appendingPathComponent("events")) { _ in
                 .init(chunks: ["id: 1\ndata: fir", "st\n\n"], finishes: false)
@@ -40,7 +40,7 @@
             #expect(try await iterator.next() == ServerSentEvent(data: "first", id: "1"))
         }
 
-        @Test(.timeLimit(.minutes(1))) func cancellingIterationCancelsTask() async throws {
+        @Test(.timeLimit(.minutes(1))) func `cancelling iteration cancels task`() async throws {
             let baseURL = Self.uniqueBaseURL()
             let url = baseURL.appendingPathComponent("events")
             StreamURLProtocol.register(url) { _ in .init(chunks: ["data: first\n\n"], finishes: false) }
@@ -64,7 +64,7 @@
             #expect(await consumer.result.isFailure)
         }
 
-        @Test(.timeLimit(.minutes(1))) func refreshesExpiredTokenOnceAndRetries() async throws {
+        @Test(.timeLimit(.minutes(1))) func `refreshes expired token once and retries`() async throws {
             let baseURL = Self.uniqueBaseURL()
             let url = baseURL.appendingPathComponent("events")
             StreamURLProtocol.register(url) { request in
@@ -89,7 +89,7 @@
             await firstStopped.wait()
         }
 
-        @Test(.timeLimit(.minutes(1))) func concurrentUnauthorizedStreamsShareOneRefresh() async throws {
+        @Test(.timeLimit(.minutes(1))) func `concurrent unauthorized streams share one refresh`() async throws {
             let url = Self.uniqueBaseURL().appendingPathComponent("events")
             StreamURLProtocol.register(url) { request in
                 if request.value(forHTTPHeaderField: "Authorization") == "Bearer replacement-token" {
@@ -124,7 +124,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test(.timeLimit(.minutes(1))) func surfacesSecondUnauthorizedWithoutRetrying() async {
+        @Test(.timeLimit(.minutes(1))) func `surfaces second unauthorized without retrying`() async {
             let baseURL = Self.uniqueBaseURL()
             let url = baseURL.appendingPathComponent("events")
             StreamURLProtocol.register(url) { _ in
@@ -148,7 +148,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test(.timeLimit(.minutes(1))) func invalidStatusPreservesResponseAndPublishesError() async throws {
+        @Test(.timeLimit(.minutes(1))) func `invalid status preserves response and publishes error`() async throws {
             let baseURL = Self.uniqueBaseURL()
             StreamURLProtocol.register(baseURL.appendingPathComponent("events")) { _ in
                 .init(
@@ -178,7 +178,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1))) func rejectsOtherContentTypesAndPublishesError() async {
+        @Test(.timeLimit(.minutes(1))) func `rejects other content types and publishes error`() async {
             let baseURL = Self.uniqueBaseURL()
             StreamURLProtocol.register(baseURL.appendingPathComponent("events")) { _ in
                 .init(headers: ["Content-Type": "application/json"], chunks: ["{}"])
@@ -203,7 +203,7 @@
             #expect(published.count == 1)
         }
 
-        @Test(.timeLimit(.minutes(1))) func customNetworkServiceStreamsThroughDefaultImplementation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `custom network service streams through default implementation`() async throws {
             let baseURL = Self.uniqueBaseURL()
             let url = baseURL.appendingPathComponent("events")
             StreamURLProtocol.register(url) { _ in .init(chunks: ["data: one\n\n", "data: two\n\n"]) }

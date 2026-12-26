@@ -19,7 +19,7 @@
 
             // MARK: - Download Async Tests
 
-            @Test func downloadAsyncSuccess() async throws {
+            @Test func `download async success`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/files/document.txt"))
                 let responseData = try #require("file content".data(using: .utf8))
 
@@ -41,7 +41,7 @@
                 #expect(response.statusCode == 200)
             }
 
-            @Test func downloadAsyncWithProgress() async throws {
+            @Test func `download async with progress`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/files/large.bin"))
                 let responseData = Data(repeating: 0, count: 1024)
 
@@ -68,7 +68,7 @@
 
             // MARK: - Download Publisher Tests
 
-            @Test func downloadPublisherSuccess() async throws {
+            @Test func `download publisher success`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/files/doc.pdf"))
                 let responseData = try #require("PDF content".data(using: .utf8))
 
@@ -114,7 +114,7 @@
 
             // MARK: - Multipart Upload Tests
 
-            @Test func multipartUploadSuccess() async throws {
+            @Test func `multipart upload success`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload/multipart"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -145,7 +145,7 @@
                 #expect(response.statusCode == 200)
             }
 
-            @Test func multipartUploadWithProgress() async throws {
+            @Test func `multipart upload with progress`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload/multipart-progress"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -176,7 +176,7 @@
             // MARK: - WebSocket Tests
 
             @available(*, deprecated)
-            @MainActor @Test func webSocketClientCreation() throws {
+            @MainActor @Test func `web socket client creation`() throws {
                 let client = HttpClient(configuration: createMockedConfiguration())
 
                 let wsURL = try #require(URL(string: "wss://api.example.com/ws"))
@@ -189,7 +189,7 @@
             }
 
             @available(*, deprecated)
-            @MainActor @Test func webSocketClientWithKeepAlive() throws {
+            @MainActor @Test func `web socket client with keep alive`() throws {
                 let client = HttpClient(configuration: createMockedConfiguration())
 
                 let wsURL = try #require(URL(string: "wss://api.example.com/ws"))

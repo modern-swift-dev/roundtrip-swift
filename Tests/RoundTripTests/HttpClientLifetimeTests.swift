@@ -14,7 +14,7 @@
     @Suite(.serialized, .timeLimit(.minutes(1))) struct HttpClientLifetimeTests {
 
         #if canImport(Combine)
-            @Test func releasingClientReleasesItsSession() async throws {
+            @Test func `releasing client releases its session`() async throws {
                 weak var delegate: AnyObject?
                 autoreleasepool {
                     let client = HttpClient()
@@ -27,7 +27,7 @@
                 #expect(delegate == nil)
             }
 
-            @Test func publishersOutliveTheClient() async throws {
+            @Test func `publishers outlive the client`() async throws {
                 let server = try LoopbackServer.start { _, connection in
                     try connection.respond(status: 200, body: Data("body".utf8))
                 }
@@ -50,7 +50,7 @@
             }
 
             @available(*, deprecated)
-            @MainActor @Test func webSocketClientOutlivesTheClient() async throws {
+            @MainActor @Test func `web socket client outlives the client`() async throws {
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request, greeting: "hello")
                     _ = try connection.readFrame()
@@ -78,7 +78,7 @@
             }
         #endif
 
-        @Test func requestsOutliveTheClient() async throws {
+        @Test func `requests outlive the client`() async throws {
             let server = try LoopbackServer.start { _, connection in
                 Thread.sleep(forTimeInterval: 0.2)
                 try connection.respond(status: 200, headers: ["Content-Type": "text/event-stream"], body: Data("data: one\n\n".utf8))

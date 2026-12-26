@@ -11,7 +11,7 @@
 
     @Suite(.serialized, .timeLimit(.minutes(1))) struct WebSocketConnectionTests {
 
-        @Test func echoesTextAndBinaryMessages() async throws {
+        @Test func `echoes text and binary messages`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -25,7 +25,7 @@
             #expect(try await iterator.next() == .data(Data([1, 2, 3])))
         }
 
-        @Test func sendsWhileAnotherTaskReceives() async throws {
+        @Test func `sends while another task receives`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -48,7 +48,7 @@
             #expect(try await receiver.value == [.text("1"), .text("2"), .text("3")])
         }
 
-        @Test func sendsRequestHeadersInHandshake() async throws {
+        @Test func `sends request headers in handshake`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let request = try #require(URLRequestBuilder(url: server.url)).addHeader("X-Token", value: "secret")
@@ -59,7 +59,7 @@
             #expect(await server.nextHandshakeHeaders().contains { $0.name.lowercased() == "x-token" && $0.value == "secret" })
         }
 
-        @Test func pingReceivesPong() async throws {
+        @Test func `ping receives pong`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -68,7 +68,7 @@
             try await socket.ping()
         }
 
-        @Test func pingWithoutPongTimesOut() async throws {
+        @Test func `ping without pong times out`() async throws {
             let server = try await WebSocketTestServer.start(.unresponsive)
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -82,7 +82,7 @@
         }
 
         /// On Apple platforms `URLSessionWebSocketTask` reads pongs only while something receives.
-        @Test func pingSucceedsAfterAnEarlierPingWasNotAnswered() async throws {
+        @Test func `ping succeeds after an earlier ping was not answered`() async throws {
             let server = try LoopbackServer.start { request, connection in
                 try connection.acceptWebSocket(request)
                 _ = try connection.readFrame(answersPings: false)
@@ -106,7 +106,7 @@
             }
         }
 
-        @Test func serverWaitsWhileNothingReceivesItsMessages() async throws {
+        @Test func `server waits while nothing receives its messages`() async throws {
             let messageCount = 256
             let written = Mutex(0)
             let server = try LoopbackServer.start { request, connection in
@@ -140,7 +140,7 @@
 
         #if os(Linux)
             /// `URLSessionWebSocketTask` does not always send its close frame.
-            @Test func closingWithUnreadMessagesNotifiesServer() async throws {
+            @Test func `closing with unread messages notifies server`() async throws {
                 let (closeCodes, continuation) = AsyncStream<UInt16?>.makeStream()
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request)
@@ -160,7 +160,7 @@
             }
         #endif
 
-        @Test func cancellingPingThrowsCancellationError() async throws {
+        @Test func `cancelling ping throws cancellation error`() async throws {
             let server = try await WebSocketTestServer.start(.unresponsive)
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -176,7 +176,7 @@
             }
         }
 
-        @Test func serverCloseEndsIteration() async throws {
+        @Test func `server close ends iteration`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -195,7 +195,7 @@
             #endif
         }
 
-        @Test func deliversEveryMessageSentBeforeServerClose() async throws {
+        @Test func `delivers every message sent before server close`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -213,7 +213,7 @@
             #expect(socket.closeCode == .normalClosure)
         }
 
-        @Test func serverCloseExposesCodeAndReason() async throws {
+        @Test func `server close exposes code and reason`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -229,7 +229,7 @@
             URLSessionWebSocketTask.CloseCode.unsupportedData,
             .invalidFramePayloadData
         ])
-        func clientCloseSendsCodeAndReason(code: URLSessionWebSocketTask.CloseCode) async throws {
+        func `client close sends code and reason`(code: URLSessionWebSocketTask.CloseCode) async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -239,7 +239,7 @@
             await expectClose(from: server, code: code, reason: Data("rejected".utf8))
         }
 
-        @Test func answersServerPingWhileIterating() async throws {
+        @Test func `answers server ping while iterating`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -252,7 +252,7 @@
             #expect(await server.ping())
         }
 
-        @Test func answersServerPingWithoutIterating() async throws {
+        @Test func `answers server ping without iterating`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -261,7 +261,7 @@
             #expect(await server.ping())
         }
 
-        @Test func handshakeKeepsRequestTimeout() async throws {
+        @Test func `handshake keeps request timeout`() async throws {
             let server = try await WebSocketTestServer.start(.silent)
             defer { server.stop() }
             let configuration = URLSessionConfiguration.ephemeral
@@ -274,7 +274,7 @@
             }
         }
 
-        @Test func connectionReceivingOnlyPingsOutlivesRequestTimeout() async throws {
+        @Test func `connection receiving only pings outlives request timeout`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let configuration = URLSessionConfiguration.ephemeral
@@ -302,7 +302,7 @@
             #expect(socket.closeCode == nil)
         }
 
-        @Test func receivingMessageOverMaximumSizeThrowsAndClosesWithMessageTooBig() async throws {
+        @Test func `receiving message over maximum size throws and closes with message too big`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -318,7 +318,7 @@
             await expectClose(from: server, code: .messageTooBig)
         }
 
-        @Test func clientCloseEndsIterationAndNotifiesServer() async throws {
+        @Test func `client close ends iteration and notifies server`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -335,7 +335,7 @@
             }
         }
 
-        @Test func iteratingAfterCloseEndsWithoutServerAnswer() async throws {
+        @Test func `iterating after close ends without server answer`() async throws {
             let server = try await WebSocketTestServer.start(.unresponsive)
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -346,7 +346,7 @@
             #expect(try await iterator.next() == nil)
         }
 
-        @Test func cancellingIterationClosesConnection() async throws {
+        @Test func `cancelling iteration closes connection`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             let socket = try await HttpClient().webSocket(request: server.url)
@@ -369,7 +369,7 @@
             }
         }
 
-        @Test func releasingSocketClosesConnection() async throws {
+        @Test func `releasing socket closes connection`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
             var socket: WebSocketConnection? = try await HttpClient().webSocket(request: server.url)
@@ -380,7 +380,7 @@
             await expectClose(from: server, code: .goingAway)
         }
 
-        @Test func rejectedHandshakeThrowsStatusCodeAndResponse() async throws {
+        @Test func `rejected handshake throws status code and response`() async throws {
             let server = try await WebSocketTestServer.start(.reject(status: 403))
             defer { server.stop() }
 
@@ -394,7 +394,7 @@
             }
         }
 
-        @Test func cancellingHandshakeThrows() async throws {
+        @Test func `cancelling handshake throws`() async throws {
             let server = try await WebSocketTestServer.start(.silent)
             defer { server.stop() }
 

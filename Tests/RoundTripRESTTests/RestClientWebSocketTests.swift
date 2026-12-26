@@ -15,7 +15,7 @@
 
     @Suite(.serialized, .timeLimit(.minutes(1))) struct RestClientWebSocketTests {
 
-        @Test func opensThroughBaseURLWithDefaultHeaders() async throws {
+        @Test func `opens through base URL with default headers`() async throws {
             let server = try await HandshakeServer.start { _ in .accept }
             defer { server.stop() }
             let service = NetworkService()
@@ -32,7 +32,7 @@
             #expect(request.headers["x-test"] == "value")
         }
 
-        @Test func refreshesExpiredTokenOnceAndRetries() async throws {
+        @Test func `refreshes expired token once and retries`() async throws {
             let server = try await HandshakeServer.start { request in
                 request.headers["authorization"] == "Bearer replacement-token" ? .accept : .reject(status: 401)
             }
@@ -51,7 +51,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test func surfacesSecondUnauthorizedWithoutRetrying() async throws {
+        @Test func `surfaces second unauthorized without retrying`() async throws {
             let server = try await HandshakeServer.start { _ in .reject(status: 401) }
             defer { server.stop() }
             let refresher = SocketRefresher()
@@ -72,7 +72,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test func unauthorizedWithoutBearerTokenDoesNotRefresh() async throws {
+        @Test func `unauthorized without bearer token does not refresh`() async throws {
             let server = try await HandshakeServer.start { _ in .reject(status: 401) }
             defer { server.stop() }
             let refresher = SocketRefresher()
@@ -87,7 +87,7 @@
             #expect(await refresher.failedTokens.isEmpty)
         }
 
-        @Test func rejectedHandshakePreservesHeaders() async throws {
+        @Test func `rejected handshake preserves headers`() async throws {
             let server = try await HandshakeServer.start { _ in
                 .reject(status: 403, headers: ["X-Request-ID": "request-123"])
             }
@@ -104,7 +104,7 @@
         }
 
         #if canImport(Combine)
-            @Test func rejectedHandshakePublishesError() async throws {
+            @Test func `rejected handshake publishes error`() async throws {
                 let server = try await HandshakeServer.start { _ in
                     .reject(status: 403, headers: ["X-Request-ID": "request-123"])
                 }
@@ -126,7 +126,7 @@
             }
         #endif
 
-        @Test func customNetworkServiceOpensThroughDefaultImplementation() async throws {
+        @Test func `custom network service opens through default implementation`() async throws {
             let server = try await HandshakeServer.start { _ in .accept }
             defer { server.stop() }
             let service = MinimalSocketNetworkService()

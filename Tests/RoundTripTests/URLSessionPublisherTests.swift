@@ -19,7 +19,7 @@
 
             // MARK: - FileUploadTaskPublisher Tests
 
-            @Test func fileUploadTaskPublisherSuccess() async throws {
+            @Test func `file upload task publisher success`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload/file"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -59,7 +59,7 @@
                 #expect((result.response as? HTTPURLResponse)?.statusCode == 200)
             }
 
-            @Test func fileUploadTaskPublisherWithProgress() async throws {
+            @Test func `file upload task publisher with progress`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload/file-progress"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -102,7 +102,7 @@
 
             // MARK: - DataUploadTaskPublisher Tests
 
-            @Test func dataUploadTaskPublisherSuccess() async throws {
+            @Test func `data upload task publisher success`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload/data"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -133,7 +133,7 @@
                 #expect((result.response as? HTTPURLResponse)?.statusCode == 200)
             }
 
-            @Test func dataUploadTaskPublisherWithProgress() async throws {
+            @Test func `data upload task publisher with progress`() async throws {
                 let url = try #require(URL(string: "https://api.example.com/upload/data-progress"))
                 let responseData = try #require(#"{"success": true}"#.data(using: .utf8))
 
@@ -167,7 +167,7 @@
 
             // MARK: - Publisher Properties Tests
 
-            @Test func fileUploadTaskPublisherProperties() throws {
+            @Test func `file upload task publisher properties`() throws {
                 let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent("props-test-\(UUID()).txt")
                 try "test".write(to: tempFile, atomically: true, encoding: .utf8)
                 defer {
@@ -194,7 +194,7 @@
                 #expect(publisher.progress == nil)
             }
 
-            @Test func dataUploadTaskPublisherProperties() throws {
+            @Test func `data upload task publisher properties`() throws {
                 let session = URLSession.shared
                 let url = try #require(URL(string: "https://urlsessionpublisher.example.com/upload/data"))
                 let request = URLRequest(url: url)

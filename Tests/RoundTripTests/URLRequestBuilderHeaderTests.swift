@@ -9,7 +9,7 @@ import Testing
 
     // MARK: - Custom Header Tests
 
-    @Test func addCustomHeader() throws {
+    @Test func `add custom header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader("X-Custom-Header", value: "custom-value")
@@ -19,7 +19,7 @@ import Testing
 
     // MARK: - Authorization Tests
 
-    @Test func addAuthorizationHeader() throws {
+    @Test func `add authorization header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.authorization("Bearer token123"))
@@ -29,7 +29,7 @@ import Testing
 
     // MARK: - Accept Headers Tests
 
-    @Test func addAcceptHeader() throws {
+    @Test func `add accept header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.accept(.json))
@@ -37,7 +37,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
     }
 
-    @Test func addAcceptRawHeader() throws {
+    @Test func `add accept raw header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.acceptRaw("custom/type"))
@@ -45,7 +45,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept") == "custom/type")
     }
 
-    @Test func addAcceptEncodingHeader() throws {
+    @Test func `add accept encoding header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.acceptEncoding("gzip, deflate"))
@@ -53,7 +53,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept-Encoding") == "gzip, deflate")
     }
 
-    @Test func addAcceptCharsetHeader() throws {
+    @Test func `add accept charset header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.acceptCharset("utf-8"))
@@ -61,7 +61,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept-Charset") == "utf-8")
     }
 
-    @Test func addAcceptLanguageHeader() throws {
+    @Test func `add accept language header`() throws {
         let locale = Locale(identifier: "en_US")
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -70,7 +70,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept-Language") == "en-US")
     }
 
-    @Test func addAcceptLanguageHeaderWithoutRegion() throws {
+    @Test func `add accept language header without region`() throws {
         let locale = Locale(identifier: "fr")
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -79,7 +79,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept-Language") == "fr")
     }
 
-    @Test func addAcceptLanguageRawHeader() throws {
+    @Test func `add accept language raw header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.acceptLanguageRaw("en-GB"))
@@ -89,7 +89,7 @@ import Testing
 
     // MARK: - Content-Type Headers Tests
 
-    @Test func addContentTypeHeader() throws {
+    @Test func `add content type header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.contentType(.json))
@@ -97,7 +97,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
     }
 
-    @Test func addContentTypeRawHeader() throws {
+    @Test func `add content type raw header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.contentTypeRaw("custom/type"))
@@ -105,7 +105,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "custom/type")
     }
 
-    @Test func addContentLengthHeader() throws {
+    @Test func `add content length header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.contentLength(1024))
@@ -115,7 +115,7 @@ import Testing
 
     // MARK: - Conditional Headers Tests
 
-    @Test func addIfModifiedSinceHeader() throws {
+    @Test func `add if modified since header`() throws {
         let date = Date(timeIntervalSince1970: 0)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -124,7 +124,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "If-Modified-Since") == "Thu, 01 Jan 1970 00:00:00 GMT")
     }
 
-    @Test func addIfUnmodifiedSinceHeader() throws {
+    @Test func `add if unmodified since header`() throws {
         let date = Date(timeIntervalSince1970: 0)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -133,7 +133,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "If-Unmodified-Since") == "Thu, 01 Jan 1970 00:00:00 GMT")
     }
 
-    @Test func addIfMatchHeader() throws {
+    @Test func `add if match header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.ifMatch("etag-value"))
@@ -141,7 +141,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "If-Match") == "etag-value")
     }
 
-    @Test func addIfNoneMatchHeader() throws {
+    @Test func `add if none match header`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.ifNoneMatch("etag-value"))
@@ -151,7 +151,7 @@ import Testing
 
     // MARK: - DNT Header Tests
 
-    @Test func addDoNotTrackHeaderTrue() throws {
+    @Test func `add do not track header true`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.doNotTrack(true))
@@ -159,7 +159,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "DNT") == "1")
     }
 
-    @Test func addDoNotTrackHeaderFalse() throws {
+    @Test func `add do not track header false`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addHeader(.doNotTrack(false))

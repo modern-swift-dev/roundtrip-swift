@@ -51,7 +51,7 @@
 
             // MARK: - Execute Async Tests
 
-            @Test func executeAsyncSuccess() async throws {
+            @Test func `execute async success`() async throws {
                 let responseData = try testData(#"{"id": 1, "name": "John"}"#)
 
                 let mock = Mock(url: try usersURL(), contentType: .json, statusCode: 200, data: [.get: responseData])
@@ -64,7 +64,7 @@
                 #expect(response.data == responseData)
             }
 
-            @Test func executeAsyncWith201() async throws {
+            @Test func `execute async with 201`() async throws {
                 let responseData = try testData(#"{"id": 1}"#)
 
                 let mock = Mock(url: try usersURL(), contentType: .json, statusCode: 201, data: [.post: responseData])
@@ -79,7 +79,7 @@
                 #expect(response.statusCode == 201)
             }
 
-            @Test func executeAsyncWithError() async throws {
+            @Test func `execute async with error`() async throws {
                 let mock = Mock(url: try errorURL(), contentType: .json, statusCode: 500, data: [.get: Data()])
                 mock.register()
 
@@ -92,7 +92,7 @@
 
             // MARK: - Execute Publisher Tests
 
-            @Test func executePublisherSuccess() async throws {
+            @Test func `execute publisher success`() async throws {
                 let responseData = try testData(#"[{"id": 1}, {"id": 2}]"#)
 
                 let mock = Mock(url: try itemsURL(), contentType: .json, statusCode: 200, data: [.get: responseData])
@@ -122,7 +122,7 @@
 
             // MARK: - Upload Tests
 
-            @Test func uploadAsyncSuccess() async throws {
+            @Test func `upload async success`() async throws {
                 let uploadData = try testData("test data")
                 let responseData = try testData(#"{"success": true}"#)
 
@@ -137,7 +137,7 @@
                 #expect(response.statusCode == 200)
             }
 
-            @Test func uploadAsyncWithProgress() async throws {
+            @Test func `upload async with progress`() async throws {
                 let uploadData = try testData("test data content")
                 let responseData = try testData(#"{"success": true}"#)
 
@@ -157,7 +157,7 @@
 
             // MARK: - File Upload Tests
 
-            @Test func fileUploadSuccess() async throws {
+            @Test func `file upload success`() async throws {
                 let responseData = try testData(#"{"success": true}"#)
                 let uniqueUploadURL = try #require(URL(string: "https://api.example.com/upload/\(UUID().uuidString)"))
 
@@ -181,7 +181,7 @@
                 #expect(response.statusCode == 200)
             }
 
-            @Test func fileUploadWithProgress() async throws {
+            @Test func `file upload with progress`() async throws {
                 let responseData = try testData(#"{"success": true}"#)
                 let uniqueUploadURL = try #require(URL(string: "https://api.example.com/upload/\(UUID().uuidString)"))
 
@@ -209,13 +209,13 @@
 
             // MARK: - Invalidation Tests
 
-            @Test func invalidateWithoutRecreate() {
+            @Test func `invalidate without recreate`() {
                 let client = HttpClient(configuration: createMockedConfiguration())
                 client.invalidate(recreate: false)
                 // Should not crash - session is invalidated
             }
 
-            @Test func invalidateWithRecreate() async throws {
+            @Test func `invalidate with recreate`() async throws {
                 let responseData = try testData(#"{"ok": true}"#)
 
                 let mock = Mock(url: try testURL(), contentType: .json, statusCode: 200, data: [.get: responseData])

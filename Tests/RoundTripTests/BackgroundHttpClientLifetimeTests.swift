@@ -12,7 +12,7 @@
         #endif
 
         @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-        func releasingClientLetsTransferFinishUnlessExplicitlyCancelled(cancel: Bool) async throws {
+        func `releasing client lets transfer finish unless explicitly cancelled`(cancel: Bool) async throws {
             let (events, continuation) = AsyncStream<LifetimeEvent>.makeStream()
             LifetimeURLProtocol.events.withLock { $0 = continuation }
             defer {

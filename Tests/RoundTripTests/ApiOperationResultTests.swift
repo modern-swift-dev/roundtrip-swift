@@ -11,7 +11,7 @@ import Testing
 
     // MARK: - Initialization Tests
 
-    @Test func initWithResponseAndValue() {
+    @Test func `init with response and value`() {
         let response = ApiResponse(status: 200, data: nil)
         let value = TestValue(id: 1, name: "test")
         let result = ApiOperationResult(response: response, value: value)
@@ -20,7 +20,7 @@ import Testing
         #expect(result.response?.statusCode == 200)
     }
 
-    @Test func initWithValueOnly() {
+    @Test func `init with value only`() {
         let value = TestValue(id: 2, name: "test2")
         let result = ApiOperationResult(value: value)
 
@@ -28,12 +28,12 @@ import Testing
         #expect(result.response?.statusCode == 200)
     }
 
-    @Test func initWithNilValue() {
+    @Test func `init with nil value`() {
         let result = ApiOperationResult<TestValue?>(value: nil)
         #expect(result.value == nil)
     }
 
-    @Test func initWithResponseAndNilValue() {
+    @Test func `init with response and nil value`() {
         let response = ApiResponse(status: 204)
         let result = ApiOperationResult<TestValue?>(response: response, value: nil)
 

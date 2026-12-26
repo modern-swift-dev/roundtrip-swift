@@ -9,7 +9,7 @@
 
         // MARK: - validateStatus Tests
 
-        @Test func validateStatusSuccess() async throws {
+        @Test func `validate status success`() async throws {
             let response = ApiResponse(status: 200, data: "test".data(using: .utf8))
             let publisher = Just(response)
                 .setFailureType(to: ApiError.self)
@@ -34,7 +34,7 @@
             #expect(result.statusCode == 200)
         }
 
-        @Test func validateStatusFailure() async throws {
+        @Test func `validate status failure`() async throws {
             let response = ApiResponse(status: 404, data: nil)
             let publisher = Just(response)
                 .setFailureType(to: ApiError.self)
@@ -73,7 +73,7 @@
             let name: String
         }
 
-        @Test func tryDecodeSuccess() async throws {
+        @Test func `try decode success`() async throws {
             let model = TestModel(id: 1, name: "test")
             let jsonData = try JSONEncoder().encode(model)
             let response = ApiResponse(status: 200, data: jsonData)
@@ -101,7 +101,7 @@
             #expect(result == model)
         }
 
-        @Test func tryDecodeFailsWithEmptyData() async {
+        @Test func `try decode fails with empty data`() async {
             let response = ApiResponse(status: 200, data: nil)
 
             let publisher = Just(response)
@@ -136,7 +136,7 @@
             }
         }
 
-        @Test func tryDecodeFailsWithInvalidJSON() async {
+        @Test func `try decode fails with invalid JSON`() async {
             let invalidData = "not json".data(using: .utf8)
             let response = ApiResponse(status: 200, data: invalidData)
 
@@ -174,7 +174,7 @@
 
         // MARK: - cleanup Tests
 
-        @Test func cleanupCallsCleanupOnBody() async throws {
+        @Test func `cleanup calls cleanup on body`() async throws {
             guard let builder = try MultipartBody.Builder() else {
                 Issue.record("Failed to create builder")
                 return

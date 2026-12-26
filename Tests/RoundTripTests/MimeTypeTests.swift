@@ -39,7 +39,7 @@
             (.ppt, "application/vnd.ms-powerpoint"),
             (.pptx, "application/vnd.openxmlformats-officedocument.presentationml.presentation")
         ])
-        func rawValue(mimeType: URLRequestBuilder.MimeType, expected: String) {
+        func `raw value`(mimeType: URLRequestBuilder.MimeType, expected: String) {
             #expect(mimeType.rawValue == expected)
         }
 
@@ -71,7 +71,7 @@
             ("xml", .xml),
             ("xyz123", .binary)
         ])
-        func mimeType(forExtension fileExtension: String, expected: URLRequestBuilder.MimeType) {
+        func `mime type`(forExtension fileExtension: String, expected: URLRequestBuilder.MimeType) {
             #expect(URLRequestBuilder.MimeType.mimeType(forExtension: fileExtension) == expected)
         }
 
@@ -80,7 +80,7 @@
             (.png, UTType.png),
             (.pdf, UTType.pdf)
         ])
-        func universalType(mimeType: URLRequestBuilder.MimeType, expected: UTType) {
+        func `universal type`(mimeType: URLRequestBuilder.MimeType, expected: UTType) {
             #expect(mimeType.universalType == expected)
         }
     }

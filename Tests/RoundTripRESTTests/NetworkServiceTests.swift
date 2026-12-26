@@ -17,7 +17,7 @@
                 return configuration
             }
 
-            @Test func callsTheSessionDelegateInOrder() async {
+            @Test func `calls the session delegate in order`() async {
                 let service = NetworkService(configuration: configuration())
                 let (indices, continuation) = AsyncStream<Int>.makeStream()
                 for index in 0 ..< 200 {
@@ -28,7 +28,7 @@
                 #expect(await indices.reduce(into: []) { $0.append($1) } == Array(0 ..< 200))
             }
 
-            @Test func executesGETAndPOSTRequests() async throws {
+            @Test func `executes GET and POST requests`() async throws {
                 let getURL = try #require(URL(string: "https://network-service.example.com/users"))
                 let getData = Data(#"{"id":1}"#.utf8)
                 Mock(url: getURL, contentType: .json, statusCode: 200, data: [.get: getData]).register()
@@ -45,7 +45,7 @@
                 #expect(postResponse.statusCode == 201)
             }
 
-            @Test func downloadHandlesSuccessAndInvalidStatus() async throws {
+            @Test func `download handles success and invalid status`() async throws {
                 let url = try #require(URL(string: "https://network-service.example.com/file.txt"))
                 Mock(url: url, contentType: .json, statusCode: 200, data: [.get: Data("hello".utf8)]).register()
                 let service = NetworkService(configuration: configuration())
@@ -60,7 +60,7 @@
                 }
             }
 
-            @Test func uploadWithProgressReturnsResponse() async throws {
+            @Test func `upload with progress returns response`() async throws {
                 let url = try #require(URL(string: "https://network-service.example.com/upload"))
                 Mock(url: url, contentType: .json, statusCode: 200, data: [.post: Data(#"{"success":true}"#.utf8)]).register()
                 let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("roundtrip-upload-\(UUID()).txt")
@@ -74,7 +74,7 @@
                 #expect(response.data != nil || response.statusCode != 0)
             }
 
-            @Test func exposesSessionPublisherAndCancellationOperations() {
+            @Test func `exposes session publisher and cancellation operations`() {
                 let service = NetworkService(configuration: configuration())
                 let cancellable = service.httpHeaders.sink { _ in }
                 #expect(service.session.configuration.protocolClasses?.contains { $0 == MockingURLProtocol.self } == true)

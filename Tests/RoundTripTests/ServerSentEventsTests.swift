@@ -17,72 +17,72 @@ struct ServerSentEventParserTests {
         return bytes.compactMap { parser.consume($0) }
     }
 
-    @Test func dispatchesEventOnBlankLine() {
+    @Test func `dispatches event on blank line`() {
         #expect(parse("data: hello\n\n") == [ServerSentEvent(data: "hello")])
     }
 
-    @Test func discardsIncompleteTrailingEvent() {
+    @Test func `discards incomplete trailing event`() {
         #expect(parse("data: first\n\ndata: second\n") == [ServerSentEvent(data: "first")])
     }
 
-    @Test func joinsDataLinesWithLineFeed() {
+    @Test func `joins data lines with line feed`() {
         #expect(parse("data: one\ndata: two\n\n") == [ServerSentEvent(data: "one\ntwo")])
     }
 
-    @Test func dispatchesEmptyDataField() {
+    @Test func `dispatches empty data field`() {
         #expect(parse("data\n\ndata:\n\n") == [ServerSentEvent(data: ""), ServerSentEvent(data: "")])
     }
 
-    @Test func skipsBlocksWithoutData() {
+    @Test func `skips blocks without data`() {
         #expect(parse("event: ping\n\n: comment\n\ndata: x\n\n") == [ServerSentEvent(data: "x")])
     }
 
-    @Test func removesOnlyOneLeadingSpaceFromValue() {
+    @Test func `removes only one leading space from value`() {
         #expect(parse("data:  two spaces\ndata:none\n\n") == [ServerSentEvent(data: " two spaces\nnone")])
     }
 
-    @Test func acceptsEveryLineTerminator() {
+    @Test func `accepts every line terminator`() {
         let events = parse("data: lf\n\ndata: cr\r\rdata: crlf\r\n\r\n")
         #expect(events.map(\.data) == ["lf", "cr", "crlf"])
     }
 
-    @Test func appliesEventTypeToOneEventOnly() {
+    @Test func `applies event type to one event only`() {
         let events = parse("event: update\ndata: a\n\ndata: b\n\n")
         #expect(events.map(\.event) == ["update", "message"])
     }
 
-    @Test func carriesLastEventIDAcrossEvents() {
+    @Test func `carries last event ID across events`() {
         let events = parse("id: 1\ndata: a\n\ndata: b\n\nid\ndata: c\n\n")
         #expect(events.map(\.id) == ["1", "1", nil])
     }
 
-    @Test func ignoresIDContainingNull() {
+    @Test func `ignores ID containing null`() {
         let events = parse("id: 1\n\nid: 2\u{0}\ndata: a\n\n")
         #expect(events.map(\.id) == ["1"])
     }
 
-    @Test func carriesValidRetryAcrossEvents() {
+    @Test func `carries valid retry across events`() {
         let events = parse("retry: 1500\n\ndata: a\n\nretry: 2s\ndata: b\n\nretry: \ndata: c\n\n")
         #expect(events.map(\.retry) == [.milliseconds(1500), .milliseconds(1500), .milliseconds(1500)])
     }
 
-    @Test func ignoresUnknownFieldsAndComments() {
+    @Test func `ignores unknown fields and comments`() {
         #expect(parse(": keep-alive\nfoo: bar\ndata: x\n\n") == [ServerSentEvent(data: "x")])
     }
 
-    @Test func stripsLeadingByteOrderMark() {
+    @Test func `strips leading byte order mark`() {
         let events = parse([0xEF, 0xBB, 0xBF] + Array("data: x\n\n".utf8))
         #expect(events == [ServerSentEvent(data: "x")])
     }
 
-    @Test func decodesMultibyteUTF8() {
+    @Test func `decodes multibyte UTF-8`() {
         #expect(parse("data: café ☕️\n\n") == [ServerSentEvent(data: "café ☕️")])
     }
 }
 
 @Suite(.serialized) struct HttpClientServerSentEventsTests {
 
-    @Test(.timeLimit(.minutes(1))) func streamsEventsAcrossChunks() async throws {
+    @Test(.timeLimit(.minutes(1))) func `streams events across chunks`() async throws {
         let url = EventStreamURLProtocol.register(
             .init(chunks: ["id: 7\nevent: upd", "ate\ndata: {\"a\":1}\r", "\n\r\ndata: done\n\n"])
         )
@@ -99,7 +99,7 @@ struct ServerSentEventParserTests {
         ])
     }
 
-    @Test(.timeLimit(.minutes(1))) func requestsEventStream() async throws {
+    @Test(.timeLimit(.minutes(1))) func `requests event stream`() async throws {
         let url = EventStreamURLProtocol.register(.init(chunks: []))
         let request = try #require(URLRequestBuilder(url: url))
         _ = try await client().serverSentEvents(request: request)
@@ -107,7 +107,7 @@ struct ServerSentEventParserTests {
         #expect(EventStreamURLProtocol.request(for: url)?.value(forHTTPHeaderField: "Accept") == "text/event-stream")
     }
 
-    @Test(.timeLimit(.minutes(1))) func deliversEventsBeforeStreamEnds() async throws {
+    @Test(.timeLimit(.minutes(1))) func `delivers events before stream ends`() async throws {
         let url = EventStreamURLProtocol.register(.init(chunks: ["data: first\n\n"], finishes: false))
         let events = try await client().serverSentEvents(request: url)
 
@@ -115,7 +115,7 @@ struct ServerSentEventParserTests {
         #expect(try await iterator.next() == ServerSentEvent(data: "first"))
     }
 
-    @Test(.timeLimit(.minutes(1))) func cancellingDuringIterationStopsLoading() async throws {
+    @Test(.timeLimit(.minutes(1))) func `cancelling during iteration stops loading`() async throws {
         let url = EventStreamURLProtocol.register(.init(chunks: ["data: first\n\n"], finishes: false))
         let stopped = EventStreamURLProtocol.stopped(for: url)
         let events = try await client().serverSentEvents(request: url)
@@ -135,7 +135,7 @@ struct ServerSentEventParserTests {
         #expect(await consumer.result.isFailure)
     }
 
-    @Test(.timeLimit(.minutes(1))) func cancellingBeforeIterationStopsLoading() async throws {
+    @Test(.timeLimit(.minutes(1))) func `cancelling before iteration stops loading`() async throws {
         let url = EventStreamURLProtocol.register(.init(chunks: [], finishes: false))
         let stopped = EventStreamURLProtocol.stopped(for: url)
         let events = try await client().serverSentEvents(request: url)
@@ -149,7 +149,7 @@ struct ServerSentEventParserTests {
         #expect(await consumer.result.isFailure)
     }
 
-    @Test func rejectsUnsuccessfulStatus() async {
+    @Test func `rejects unsuccessful status`() async {
         let url = EventStreamURLProtocol.register(.init(statusCode: 503, chunks: ["data: x\n\n"]))
 
         await #expect {
@@ -162,7 +162,7 @@ struct ServerSentEventParserTests {
         }
     }
 
-    @Test func rejectsOtherContentTypes() async {
+    @Test func `rejects other content types`() async {
         let url = EventStreamURLProtocol.register(.init(contentType: "application/json", chunks: ["{}"]))
 
         await #expect {

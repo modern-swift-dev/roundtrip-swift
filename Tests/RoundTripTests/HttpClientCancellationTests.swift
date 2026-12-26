@@ -10,7 +10,7 @@
 
     @Suite(.serialized) struct HttpClientCancellationTests {
 
-        @Test(.timeLimit(.minutes(1))) func cancellingDownloadCancelsURLSessionTask() async {
+        @Test(.timeLimit(.minutes(1))) func `cancelling download cancels URL session task`() async {
             let lifecycle = StalledURLProtocol.prepare()
             let destination = temporaryURL(named: "cancelled-download")
             defer { removeIfPresent(destination) }
@@ -26,7 +26,7 @@
             await expectCancellation(from: operation)
         }
 
-        @Test(.timeLimit(.minutes(1))) func cancellingDataUploadCancelsURLSessionTask() async {
+        @Test(.timeLimit(.minutes(1))) func `cancelling data upload cancels URL session task`() async {
             let lifecycle = StalledURLProtocol.prepare()
             let client = HttpClient(configuration: stalledConfiguration())
             let operation = Task {
@@ -40,7 +40,7 @@
             await expectCancellation(from: operation)
         }
 
-        @Test(.timeLimit(.minutes(1))) func cancellingMultipartUploadCancelsURLSessionTask() async {
+        @Test(.timeLimit(.minutes(1))) func `cancelling multipart upload cancels URL session task`() async {
             let lifecycle = StalledURLProtocol.prepare()
             let client = HttpClient(configuration: stalledConfiguration())
             let operation = Task {
@@ -57,7 +57,7 @@
             await expectCancellation(from: operation)
         }
 
-        @Test(.timeLimit(.minutes(1))) func cancellingFileUploadCancelsURLSessionTask() async throws {
+        @Test(.timeLimit(.minutes(1))) func `cancelling file upload cancels URL session task`() async throws {
             let lifecycle = StalledURLProtocol.prepare()
             let source = temporaryURL(named: "cancelled-upload")
             try Data("payload".utf8).write(to: source)
@@ -74,7 +74,7 @@
             await expectCancellation(from: operation)
         }
 
-        @Test(.timeLimit(.minutes(1))) func downloadPublisherReleasesSubscriberOnCancellation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `download publisher releases subscriber on cancellation`() async throws {
             let lifecycle = StalledURLProtocol.prepare()
             let destination = temporaryURL(named: "publisher-download")
             defer { removeIfPresent(destination) }
@@ -87,7 +87,7 @@
             await expectCancellationReleasesSubscriber(publisher, lifecycle: lifecycle)
         }
 
-        @Test(.timeLimit(.minutes(1))) func dataUploadPublisherReleasesSubscriberOnCancellation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `data upload publisher releases subscriber on cancellation`() async throws {
             let lifecycle = StalledURLProtocol.prepare()
             let session = URLSession(configuration: stalledConfiguration())
             let publisher = try session.dataUploadTaskPublisher(
@@ -98,7 +98,7 @@
             await expectCancellationReleasesSubscriber(publisher, lifecycle: lifecycle)
         }
 
-        @Test(.timeLimit(.minutes(1))) func fileUploadPublisherReleasesSubscriberOnCancellation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `file upload publisher releases subscriber on cancellation`() async throws {
             let lifecycle = StalledURLProtocol.prepare()
             let source = temporaryURL(named: "publisher-upload")
             try Data("payload".utf8).write(to: source)
@@ -112,7 +112,7 @@
             await expectCancellationReleasesSubscriber(publisher, lifecycle: lifecycle)
         }
 
-        @Test(.timeLimit(.minutes(1))) func downloadPublisherSuppressesCompletionAfterReentrantCancellation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `download publisher suppresses completion after reentrant cancellation`() async throws {
             let destination = temporaryURL(named: "reentrant-download")
             defer { removeIfPresent(destination) }
             let session = URLSession(configuration: completingConfiguration())
@@ -124,7 +124,7 @@
             await expectReentrantCancellationSuppressesCompletion(publisher)
         }
 
-        @Test(.timeLimit(.minutes(1))) func dataUploadPublisherSuppressesCompletionAfterReentrantCancellation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `data upload publisher suppresses completion after reentrant cancellation`() async throws {
             let session = URLSession(configuration: completingConfiguration())
             let publisher = try session.dataUploadTaskPublisher(
                 for: request(method: "POST"),
@@ -134,7 +134,7 @@
             await expectReentrantCancellationSuppressesCompletion(publisher)
         }
 
-        @Test(.timeLimit(.minutes(1))) func fileUploadPublisherSuppressesCompletionAfterReentrantCancellation() async throws {
+        @Test(.timeLimit(.minutes(1))) func `file upload publisher suppresses completion after reentrant cancellation`() async throws {
             let source = temporaryURL(named: "reentrant-upload")
             try Data("payload".utf8).write(to: source)
             defer { removeIfPresent(source) }

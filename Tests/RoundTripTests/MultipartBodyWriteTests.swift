@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 struct MultipartBodyWriteTests {
-    @Test func retriesPartialWritesWithoutLosingBytes() throws {
+    @Test func `retries partial writes without losing bytes`() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("multipart-write-\(UUID()).mpbody")
         try Data().write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -20,7 +20,7 @@ struct MultipartBodyWriteTests {
         #expect(stream.written == expected)
     }
 
-    @Test(arguments: [0, 65536, 150_000]) func copiesFilePartsAcrossBufferAndPartialWriteBoundaries(size: Int) throws {
+    @Test(arguments: [0, 65536, 150_000]) func `copies file parts across buffer and partial write boundaries`(size: Int) throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent("multipart-source-\(UUID()).bin")
         let payload = Data((0 ..< size).map { UInt8($0 % 251) })
         try payload.write(to: source)
@@ -40,7 +40,7 @@ struct MultipartBodyWriteTests {
         #expect(stream.written == expected)
     }
 
-    @Test(arguments: [false, true]) func boundsCopyWhenSourceAliasesOutput(hardLink: Bool) throws {
+    @Test(arguments: [false, true]) func `bounds copy when source aliases output`(hardLink: Bool) throws {
         let builder = try #require(try MultipartBody.Builder("Boundary"))
         builder.addBinaryPart("first", data: Data("original".utf8))
         let original = try Data(contentsOf: builder.url)
@@ -66,7 +66,7 @@ struct MultipartBodyWriteTests {
         #expect(try Data(contentsOf: body.url) == expected)
     }
 
-    @Test(arguments: [false, true]) func skipsEncodingAfterClosingOrWriteFailure(failed: Bool) throws {
+    @Test(arguments: [false, true]) func `skips encoding after closing or write failure`(failed: Bool) throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("multipart-finished-\(UUID()).mpbody")
         try Data().write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -86,7 +86,7 @@ struct MultipartBodyWriteTests {
         }
     }
 
-    @Test(arguments: [0, -1]) func rejectsFailedWritesAndRemovesPartialFile(result: Int) throws {
+    @Test(arguments: [0, -1]) func `rejects failed writes and removes partial file`(result: Int) throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("multipart-write-\(UUID()).mpbody")
         try Data("partial".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }

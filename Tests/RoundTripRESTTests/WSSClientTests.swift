@@ -15,14 +15,14 @@
         }
 
         @available(*, deprecated)
-        @Test func keepAliveConfigurationStoresValues() {
+        @Test func `keep alive configuration stores values`() {
             let configuration = WSSClient.KeepAliveConfig(enabled: true, delay: 12.5)
             #expect(configuration.enabled)
             #expect(configuration.delay == 12.5)
         }
 
         @available(*, deprecated)
-        @Test func delegatePublishesConnectionStateChanges() async throws {
+        @Test func `delegate publishes connection state changes`() async throws {
             let (session, task) = try webSocketTask()
             defer { task.cancel(with: .goingAway, reason: nil); session.invalidateAndCancel() }
             let client = WSSClient(task: task, keepAlive: .init(enabled: true, delay: 30))
@@ -63,7 +63,7 @@
         }
 
         @available(*, deprecated)
-        @Test func taskDelegateDoesNotRetainClient() throws {
+        @Test func `task delegate does not retain client`() throws {
             let (session, task) = try webSocketTask()
             defer { session.invalidateAndCancel() }
             var client: WSSClient? = WSSClient(task: task)
@@ -76,7 +76,7 @@
 
         #if !os(watchOS)
             @available(*, deprecated)
-            @Test(.timeLimit(.minutes(1))) func lostConnectionDisconnectsAndStopsKeepAlive() async throws {
+            @Test(.timeLimit(.minutes(1))) func `lost connection disconnects and stops keep alive`() async throws {
                 let server = try LoopbackServer.start { request, connection in
                     try connection.acceptWebSocket(request)
                     // Drop the connection without a close frame once the client is connected.
@@ -124,7 +124,7 @@
         #endif
 
         @available(*, deprecated)
-        @Test func disconnectedClientIgnoresOutboundActions() throws {
+        @Test func `disconnected client ignores outbound actions`() throws {
             let (session, task) = try webSocketTask()
             defer { task.cancel(with: .goingAway, reason: nil); session.invalidateAndCancel() }
             let client = WSSClient(task: task)

@@ -9,7 +9,7 @@
 
     @MainActor @Suite(.serialized) struct BackgroundHttpClientTests {
 
-        @Test func downloadCompletionIsExposedToObjectiveCDelegateDispatch() {
+        @Test func `download completion is exposed to Objective-C delegate dispatch`() {
             #expect(BackgroundHttpClient.instancesRespond(
                 to: #selector(URLSessionDownloadDelegate.urlSession(_:downloadTask:didFinishDownloadingTo:))
             ))
@@ -18,7 +18,7 @@
             ))
         }
 
-        @Test func initStoresInitialPublishedStateAndCompletionHandlerCanRun() {
+        @Test func `init stores initial published state and completion handler can run`() {
             let client = BackgroundHttpClient(
                 name: "BackgroundHttpClientTests.\(UUID().uuidString)",
                 timeoutForRequest: 10,
@@ -39,7 +39,7 @@
             #expect(client.completionHandler != nil)
         }
 
-        @Test func uploadMissingFileThrowsBeforeStartingTransfer() {
+        @Test func `upload missing file throws before starting transfer`() {
             let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.missing.\(UUID().uuidString)")
             let missingFile = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)
@@ -53,14 +53,14 @@
             }
         }
 
-        @Test func releasingBackgroundClientDoesNotLeaveDelegateCycle() {
+        @Test func `releasing background client does not leave delegate cycle`() {
             var client: BackgroundHttpClient? = BackgroundHttpClient(name: "BackgroundHttpClientTests.release.\(UUID())")
             let isReleased = { [weak client] in client == nil }
             client = nil
             #expect(isReleased())
         }
 
-        @Test func independentDelegatePreservesCompletedDownload() throws {
+        @Test func `independent delegate preserves completed download`() throws {
             let completed = Mutex<BackgroundHttpClient.BackgroundTask?>(nil)
             let delegate = BackgroundSessionDelegate { event in
                 if case let .downloaded(task) = event {
@@ -86,7 +86,7 @@
             #expect(!FileManager.default.fileExists(atPath: source.path))
         }
 
-        @Test func completionReportsFailuresAndUploads() throws {
+        @Test func `completion reports failures and uploads`() throws {
             let events = Mutex<[BackgroundSessionDelegate.Event]>([])
             let delegate = BackgroundSessionDelegate { event in events.withLock { $0.append(event) } }
             let name = "BackgroundHttpClientTests.completion.\(UUID())"
@@ -117,7 +117,7 @@
             #expect(finished.requestURL == upload.currentRequest?.url)
         }
 
-        @Test(arguments: [200, 204, 304, 404, 500]) func errorStatusIsAFailure(status: Int) throws {
+        @Test(arguments: [200, 204, 304, 404, 500]) func `error status is a failure`(status: Int) throws {
             let response = HTTPURLResponse(url: try requestURL(), statusCode: status, httpVersion: nil, headerFields: nil)
             let failure = BackgroundSessionDelegate.failure(error: nil, response: response)
             if (200 ..< 300).contains(status) {
@@ -129,7 +129,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1))) func completesBackgroundEventsOnceOnMainActor() async {
+        @Test(.timeLimit(.minutes(1))) func `completes background events once on main actor`() async {
             let delegate = BackgroundSessionDelegate { _ in }
             let (events, continuation) = AsyncStream<Void>.makeStream()
             defer { continuation.finish() }

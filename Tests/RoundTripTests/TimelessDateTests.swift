@@ -6,27 +6,27 @@ import Testing
 
     // MARK: - Initialization Tests
 
-    @Test func initWithValidValues() {
+    @Test func `init with valid values`() {
         let date = TimelessDate(year: 2024, month: 6, day: 15)
         #expect(date.year == 2024)
         #expect(date.month == 6)
         #expect(date.day == 15)
     }
 
-    @Test func initClampsYear() {
+    @Test func `init clamps year`() {
         let date = TimelessDate(year: 10000, month: 6, day: 15)
         #expect(date.year == 9999)
     }
 
     // MARK: - asDate Tests
 
-    @Test func asDateWithUTC() {
+    @Test func `as date with UTC`() {
         let timelessDate = TimelessDate(year: 2024, month: 1, day: 1)
         let date = timelessDate.asDate(timeZone: .gmt)
         #expect(date != nil)
     }
 
-    @Test func asDateDefault() {
+    @Test func `as date default`() {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let date = timelessDate.asDate
         #expect(date != nil)
@@ -34,7 +34,7 @@ import Testing
 
     // MARK: - asString Tests
 
-    @Test func asString() {
+    @Test func `as string`() {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let string = timelessDate.asString
         #expect(string != nil)
@@ -43,13 +43,13 @@ import Testing
 
     // MARK: - FormEncodable Tests
 
-    @Test func formEncodableValue() {
+    @Test func `form encodable value`() {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let result = timelessDate.formEncodableValue()
         #expect(result.contains("2024"))
     }
 
-    @Test func formEncodableFallback() {
+    @Test func `form encodable fallback`() {
         // Even with invalid values, should return a fallback
         let timelessDate = TimelessDate(year: 0, month: 0, day: 0)
         let result = timelessDate.formEncodableValue()
@@ -58,19 +58,19 @@ import Testing
 
     // MARK: - Comparable Tests
 
-    @Test func lessThan() {
+    @Test func `less than`() {
         let date1 = TimelessDate(year: 2024, month: 1, day: 1)
         let date2 = TimelessDate(year: 2024, month: 6, day: 1)
         #expect(date1 < date2)
     }
 
-    @Test func greaterThan() {
+    @Test func `greater than`() {
         let date1 = TimelessDate(year: 2024, month: 12, day: 31)
         let date2 = TimelessDate(year: 2024, month: 1, day: 1)
         #expect(date1 > date2)
     }
 
-    @Test func lessThanDifferentYears() {
+    @Test func `less than different years`() {
         let date1 = TimelessDate(year: 2023, month: 12, day: 31)
         let date2 = TimelessDate(year: 2024, month: 1, day: 1)
         #expect(date1 < date2)
@@ -78,13 +78,13 @@ import Testing
 
     // MARK: - Equatable Tests
 
-    @Test func equalTo() {
+    @Test func `equal to`() {
         let date1 = TimelessDate(year: 2024, month: 6, day: 15)
         let date2 = TimelessDate(year: 2024, month: 6, day: 15)
         #expect(date1 == date2)
     }
 
-    @Test func notEqualTo() {
+    @Test func `not equal to`() {
         let date1 = TimelessDate(year: 2024, month: 6, day: 15)
         let date2 = TimelessDate(year: 2024, month: 6, day: 16)
         #expect(date1 != date2)
@@ -92,7 +92,7 @@ import Testing
 
     // MARK: - Codable Tests
 
-    @Test func encodeAndDecode() throws {
+    @Test func `encode and decode`() throws {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let encoder = JSONEncoder()
         let data = try encoder.encode(timelessDate)
@@ -105,7 +105,7 @@ import Testing
         #expect(decoded.day == 15)
     }
 
-    @Test func decodeFromValidString() throws {
+    @Test func `decode from valid string`() throws {
         let json = Data(#""2024-06-15""#.utf8)
         let decoder = JSONDecoder()
         let date = try decoder.decode(TimelessDate.self, from: json)
@@ -115,7 +115,7 @@ import Testing
         #expect(date.day == 15)
     }
 
-    @Test func decodeFromInvalidStringThrows() {
+    @Test func `decode from invalid string throws`() {
         let json = Data(#""invalid""#.utf8)
         let decoder = JSONDecoder()
 
@@ -136,25 +136,25 @@ import Testing
         #expect(date.day >= 1 && date.day <= 31)
     }
 
-    @Test func monotonicWithTimeZone() {
+    @Test func `monotonic with time zone`() {
         let date = TimelessDate.monotonic(.gmt)
         #expect(date.year > 0)
     }
 
-    @Test func distantPast() {
+    @Test func `distant past`() {
         let date = TimelessDate.distantPast
         // Just verify it returns something
         #expect(date.year > 0 || date.year == 0)
     }
 
-    @Test func distantFuture() {
+    @Test func `distant future`() {
         let date = TimelessDate.distantFuture
         #expect(date.year > 2000)
     }
 
     // MARK: - Date Extension Tests
 
-    @Test func dateAsTimelessDate() {
+    @Test func `date as timeless date`() {
         let date = Date(timeIntervalSince1970: 1_718_409_600) // 2024-06-15 00:00:00 UTC
         let timeless = date.asTimelessDate(.gmt)
         #expect(timeless.year == 2024)
@@ -173,7 +173,7 @@ import Testing
         #expect(set.count == 1)
     }
 
-    @Test func normalizedDatesHaveConsistentHashes() {
+    @Test func `normalized dates have consistent hashes`() {
         let overflowingDate = TimelessDate(year: 2024, month: 2, day: 30)
         let normalizedDate = TimelessDate(year: 2024, month: 3, day: 1)
 
@@ -186,7 +186,7 @@ import Testing
 
     // MARK: - Interval Tests
 
-    @Test func intervalWithValidTimes() {
+    @Test func `interval with valid times`() {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let startTime = Time(hours: 9, minutes: 0, seconds: 0)
         let endTime = Time(hours: 17, minutes: 0, seconds: 0)
@@ -197,7 +197,7 @@ import Testing
         #expect(interval?.duration == 8 * 3600.0) // 8 hours in seconds
     }
 
-    @Test func intervalWithEndBeforeStart() {
+    @Test func `interval with end before start`() {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let startTime = Time(hours: 22, minutes: 0, seconds: 0)
         let endTime = Time(hours: 6, minutes: 0, seconds: 0) // Next day
@@ -207,7 +207,7 @@ import Testing
         #expect(interval != nil)
     }
 
-    @Test func intervalWithSameStartAndEnd() {
+    @Test func `interval with same start and end`() {
         let timelessDate = TimelessDate(year: 2024, month: 6, day: 15)
         let time = Time(hours: 12, minutes: 0, seconds: 0)
 

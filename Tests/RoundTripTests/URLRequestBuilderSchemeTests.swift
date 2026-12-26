@@ -7,7 +7,7 @@ import Testing
 
 @Suite(.serialized) struct URLRequestBuilderSchemeTests {
 
-    @Test func schemeHTTPS() throws {
+    @Test func `scheme HTTPS`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setScheme(.https)
@@ -15,7 +15,7 @@ import Testing
         #expect(request.url?.scheme == "https")
     }
 
-    @Test func schemeFile() throws {
+    @Test func `scheme file`() throws {
         let builder = URLRequestBuilder()
             .setHost("localhost")
             .setScheme(.file)
@@ -23,7 +23,7 @@ import Testing
         #expect(request.url?.scheme == "file")
     }
 
-    @Test func schemeWebSocket() throws {
+    @Test func `scheme web socket`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setScheme(.webSocket)
@@ -31,7 +31,7 @@ import Testing
         #expect(request.url?.scheme == "ws")
     }
 
-    @Test func schemeSecureWebSocket() throws {
+    @Test func `scheme secure web socket`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setScheme(.secureWebSocket)

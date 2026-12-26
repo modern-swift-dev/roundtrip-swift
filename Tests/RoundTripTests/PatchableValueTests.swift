@@ -6,41 +6,41 @@ import Testing
 
     // MARK: - Value Extraction Tests
 
-    @Test func valueWithModified() {
+    @Test func `value with modified`() {
         let patchable = PatchableValue<String>.modified("test")
         #expect(patchable.value == "test")
     }
 
-    @Test func valueWithUnmodified() {
+    @Test func `value with unmodified`() {
         let patchable = PatchableValue<String>.unmodified
         #expect(patchable.value == nil)
     }
 
-    @Test func valueWithDeleted() {
+    @Test func `value with deleted`() {
         let patchable = PatchableValue<String>.deleted
         #expect(patchable.value == nil)
     }
 
     // MARK: - isUnmodified Tests
 
-    @Test func isUnmodifiedWithUnmodified() {
+    @Test func `is unmodified with unmodified`() {
         let patchable = PatchableValue<String>.unmodified
         #expect(patchable.isUnmodified == true)
     }
 
-    @Test func isUnmodifiedWithModified() {
+    @Test func `is unmodified with modified`() {
         let patchable = PatchableValue<String>.modified("test")
         #expect(patchable.isUnmodified == false)
     }
 
-    @Test func isUnmodifiedWithDeleted() {
+    @Test func `is unmodified with deleted`() {
         let patchable = PatchableValue<String>.deleted
         #expect(patchable.isUnmodified == false)
     }
 
     // MARK: - Update Factory Tests
 
-    @Test func updateWithValue() {
+    @Test func `update with value`() {
         let patchable = PatchableValue<String>.update(value: "test")
         if case let .modified(value) = patchable {
             #expect(value == "test")
@@ -49,7 +49,7 @@ import Testing
         }
     }
 
-    @Test func updateWithNilValue() {
+    @Test func `update with nil value`() {
         let patchable = PatchableValue<String>.update(value: nil)
         if case .deleted = patchable {
             // success
@@ -60,7 +60,7 @@ import Testing
 
     // MARK: - Encoding Tests
 
-    @Test func encodeUnmodified() throws {
+    @Test func `encode unmodified`() throws {
         struct TestStruct: Codable {
             let name: PatchableValue<String>
         }
@@ -73,7 +73,7 @@ import Testing
         #expect(json == "{}")
     }
 
-    @Test func encodeModifiedDateUsesEncoderStrategy() throws {
+    @Test func `encode modified date uses encoder strategy`() throws {
         struct TestStruct: Codable {
             let date: PatchableValue<Date>
         }
@@ -88,7 +88,7 @@ import Testing
         #expect(String(data: unkeyed, encoding: .utf8) == #"["1970-01-01T00:00:00Z"]"#)
     }
 
-    @Test func encodeModified() throws {
+    @Test func `encode modified`() throws {
         struct TestStruct: Codable {
             let name: PatchableValue<String>
         }
@@ -101,7 +101,7 @@ import Testing
         #expect(json.contains("John"))
     }
 
-    @Test func encodeDeleted() throws {
+    @Test func `encode deleted`() throws {
         struct TestStruct: Codable {
             let name: PatchableValue<String>
         }
@@ -116,7 +116,7 @@ import Testing
 
     // MARK: - Decoding Tests
 
-    @Test func decodeValueReturnsModified() throws {
+    @Test func `decode value returns modified`() throws {
         struct TestStruct: Codable {
             let name: PatchableValue<String>
         }
@@ -129,7 +129,7 @@ import Testing
         #expect(result.name.isUnmodified == false)
     }
 
-    @Test func decodeNullReturnsDeleted() throws {
+    @Test func `decode null returns deleted`() throws {
         struct TestStruct: Codable {
             let name: PatchableValue<String>
         }
@@ -147,7 +147,7 @@ import Testing
         }
     }
 
-    @Test func decodeAbsentKeyReturnsUnmodified() throws {
+    @Test func `decode absent key returns unmodified`() throws {
         struct TestStruct: Codable {
             let name: PatchableValue<String>
         }
@@ -159,12 +159,12 @@ import Testing
 
     // MARK: - Complex Type Tests
 
-    @Test func patchableWithIntType() {
+    @Test func `patchable with int type`() {
         let patchable = PatchableValue<Int>.modified(42)
         #expect(patchable.value == 42)
     }
 
-    @Test func patchableWithOptionalNestedType() {
+    @Test func `patchable with optional nested type`() {
         struct Nested: Codable, Equatable {
             let id: Int
             let name: String
@@ -175,7 +175,7 @@ import Testing
         #expect(patchable.value == nested)
     }
 
-    @Test func encodeModifiedWithComplexType() throws {
+    @Test func `encode modified with complex type`() throws {
         struct Nested: Codable, Equatable {
             let id: Int
         }

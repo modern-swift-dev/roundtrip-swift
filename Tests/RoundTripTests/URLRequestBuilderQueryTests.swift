@@ -9,7 +9,7 @@ import Testing
 
     // MARK: - Query Parameter Tests
 
-    @Test func addQueryParam() throws {
+    @Test func `add query param`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParam(name: "page", value: 1)
@@ -17,7 +17,7 @@ import Testing
         #expect(request.url?.query?.contains("page=1") == true)
     }
 
-    @Test func addMultipleQueryParams() throws {
+    @Test func `add multiple query params`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParam(name: "page", value: 1)
@@ -27,7 +27,7 @@ import Testing
         #expect(request.url?.query?.contains("limit=20") == true)
     }
 
-    @Test func addQueryParamWithString() throws {
+    @Test func `add query param with string`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParam(name: "search", value: "hello")
@@ -35,7 +35,7 @@ import Testing
         #expect(request.url?.query?.contains("search=hello") == true)
     }
 
-    @Test func addQueryParamWithSpecialCharacters() throws {
+    @Test func `add query param with special characters`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParam(name: "query", value: "hello+world")
@@ -44,7 +44,7 @@ import Testing
         #expect(request.url?.query?.contains("query=hello%2Bworld") == true)
     }
 
-    @Test func addQueryParamWithSlash() throws {
+    @Test func `add query param with slash`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParam(name: "path", value: "a/b")
@@ -53,7 +53,7 @@ import Testing
         #expect(request.url?.query?.contains("path=a%2Fb") == true)
     }
 
-    @Test func addQueryParamEncodesDelimitersInNameAndValue() throws {
+    @Test func `add query param encodes delimiters in name and value`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParam(name: "a&b c", value: "x&y=z")
@@ -62,7 +62,7 @@ import Testing
         #expect(request.url?.query == "a%26b%20c=x%26y%3Dz")
     }
 
-    @Test func incrementallyAddsManyParametersWithoutChangingExistingEncoding() throws {
+    @Test func `incrementally adds many parameters without changing existing encoding`() throws {
         let builder = try #require(URLRequestBuilder(string: "https://example.com/path?existing=%2f&flag#fragment"))
         for index in 0 ..< 2000 {
             _ = builder.addQueryParam(name: "item", value: index)
@@ -85,7 +85,7 @@ import Testing
 
     // MARK: - Query Params Array Tests
 
-    @Test func addQueryParams() throws {
+    @Test func `add query params`() throws {
         let params: [URLRequestBuilder.FormParameter] = [
             .init(name: "page", value: 1),
             .init(name: "limit", value: 20),
@@ -100,7 +100,7 @@ import Testing
         #expect(request.url?.query?.contains("sort=name") == true)
     }
 
-    @Test func addQueryParamsEmpty() throws {
+    @Test func `add query params empty`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .addQueryParams([])

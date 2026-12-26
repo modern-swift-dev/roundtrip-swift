@@ -9,7 +9,7 @@ import Testing
 
     // MARK: - Raw Data Body Tests
 
-    @Test func setBodyData() throws {
+    @Test func `set body data`() throws {
         let data = Data("Hello, World!".utf8)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -19,7 +19,7 @@ import Testing
         #expect(request.httpBody == data)
     }
 
-    @Test func setBodyDataOnGetDoesNotIncludeBody() throws {
+    @Test func `set body data on get does not include body`() throws {
         let data = Data("Hello, World!".utf8)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -29,7 +29,7 @@ import Testing
         #expect(request.httpBody == nil)
     }
 
-    @Test func setBodyDataOnPostIncludesBody() throws {
+    @Test func `set body data on post includes body`() throws {
         let data = Data("Hello, World!".utf8)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -39,7 +39,7 @@ import Testing
         #expect(request.httpBody == data)
     }
 
-    @Test func setBodyDataOnPutIncludesBody() throws {
+    @Test func `set body data on put includes body`() throws {
         let data = Data("Hello, World!".utf8)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -49,7 +49,7 @@ import Testing
         #expect(request.httpBody == data)
     }
 
-    @Test func setBodyDataOnPatchIncludesBody() throws {
+    @Test func `set body data on patch includes body`() throws {
         let data = Data(#"{"name":"updated"}"#.utf8)
         let request = try #require(URLRequestBuilder()
             .setHost("api.example.com")
@@ -61,7 +61,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Length") == String(data.count))
     }
 
-    @Test func setBodyDataOnDeleteIncludesBody() throws {
+    @Test func `set body data on delete includes body`() throws {
         let data = Data("Hello, World!".utf8)
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
@@ -78,7 +78,7 @@ import Testing
         let value: Int
     }
 
-    @Test func setBodyEncodable() throws {
+    @Test func `set body encodable`() throws {
         let payload = TestPayload(name: "test", value: 42)
         let builder = try URLRequestBuilder()
             .setHost("api.example.com")
@@ -91,7 +91,7 @@ import Testing
 
     // MARK: - Form Encoded Body Tests
 
-    @Test func setBodyFormEncoded() throws {
+    @Test func `set body form encoded`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.post)
@@ -107,7 +107,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
     }
 
-    @Test func setBodyFormEncodedEmpty() throws {
+    @Test func `set body form encoded empty`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.post)
@@ -116,7 +116,7 @@ import Testing
         #expect(request.httpBody == nil)
     }
 
-    @Test func setBodyFormEncodedWithSpecialCharacters() throws {
+    @Test func `set body form encoded with special characters`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.post)
@@ -132,7 +132,7 @@ import Testing
 
     // MARK: - Multipart Body Tests
 
-    @Test func setMultipartBody() throws {
+    @Test func `set multipart body`() throws {
         guard let mpBuilder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -151,7 +151,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type")?.contains("multipart/form-data") == true)
     }
 
-    @Test func fileBackedMultipartBodyReplacesPreviousInMemoryBody() throws {
+    @Test func `file backed multipart body replaces previous in memory body`() throws {
         let multipartBuilder = try #require(try MultipartBody.Builder())
         multipartBuilder.addPart(name: "field", part: .init(name: "field", text: "value"))
         let body = try multipartBuilder.build()
@@ -168,7 +168,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type") == body.contentType)
     }
 
-    @Test func setMultipartBodyWithBinaryBody() throws {
+    @Test func `set multipart body with binary body`() throws {
         guard let mpBuilder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return

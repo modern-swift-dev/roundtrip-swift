@@ -8,7 +8,7 @@
     import Testing
 
     @Suite(.serialized) struct NetworkServiceAccessTokenRefreshTests {
-        @Test func retriesBearerRequestOnceWithRefreshedToken() async throws {
+        @Test func `retries bearer request once with refreshed token`() async throws {
             let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
             let refresher = RefreshStubRefresher(replacementToken: "replacement-token", refreshURL: refreshURL)
             let service = makeService(requests: requests, refresher: refresher)
@@ -21,7 +21,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test func doesNotRefreshRequestWithoutBearerAuthentication() async throws {
+        @Test func `does not refresh request without bearer authentication`() async throws {
             let requests = RefreshRequestRecorder(behavior: .alwaysUnauthorized)
             let refresher = RefreshStubRefresher(replacementToken: "replacement-token")
             let service = makeService(requests: requests, refresher: refresher)
@@ -33,7 +33,7 @@
             #expect(await refresher.failedTokens.isEmpty)
         }
 
-        @Test func limitsRequestToOneRetry() async throws {
+        @Test func `limits request to one retry`() async throws {
             let requests = RefreshRequestRecorder(behavior: .alwaysUnauthorized)
             let refresher = RefreshStubRefresher(replacementToken: "replacement-token")
             let service = makeService(requests: requests, refresher: refresher)
@@ -45,7 +45,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test func coalescesConcurrentRefreshesForTheSameFailedToken() async throws {
+        @Test func `coalesces concurrent refreshes for the same failed token`() async throws {
             let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
             let refresher = RefreshStubRefresher(
                 replacementToken: "replacement-token",
@@ -68,7 +68,7 @@
         }
 
         @Test(arguments: [false, true])
-        func coalescedWaitersReceiveNilOrFailure(shouldFail: Bool) async {
+        func `coalesced waiters receive nil or failure`(shouldFail: Bool) async {
             let requests = RefreshRequestRecorder(behavior: .alwaysUnauthorized)
             let refresher = RefreshStubRefresher(
                 replacementToken: nil,
@@ -98,7 +98,7 @@
             #expect(await refresher.failedTokens == ["expired-token", "expired-token"])
         }
 
-        @Test func cancellingRequestThatStartedRefreshKeepsWaitersAlive() async throws {
+        @Test func `cancelling request that started refresh keeps waiters alive`() async throws {
             let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
             let gate = RefreshGate()
             let refresher = RefreshStubRefresher(
@@ -133,7 +133,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test func cancellingCoalescedWaiterThrowsCancellation() async throws {
+        @Test func `cancelling coalesced waiter throws cancellation`() async throws {
             let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
             let gate = RefreshGate()
             let refresher = RefreshStubRefresher(replacementToken: "replacement-token", gate: gate)
@@ -166,7 +166,7 @@
 
         // watchOS upload tasks bypass custom URLProtocol handlers and reach the network.
         #if !os(watchOS)
-            @Test func retriesFileUploadWithRefreshedToken() async throws {
+            @Test func `retries file upload with refreshed token`() async throws {
                 let requests = RefreshRequestRecorder(behavior: .acceptReplacementToken)
                 let refresher = RefreshStubRefresher(replacementToken: "replacement-token")
                 let service = makeService(requests: requests, refresher: refresher)
@@ -188,7 +188,7 @@
                 #expect(requests.authorizationHeaders == ["Bearer expired-token", "Bearer replacement-token"])
             }
 
-            @Test func retainsMultipartBodyThroughRefreshAndCleansAfterRetry() async throws {
+            @Test func `retains multipart body through refresh and cleans after retry`() async throws {
                 let builder = try #require(try MultipartBody.Builder())
                 builder.addPart(name: "message", part: .init(name: "message", text: "hello"))
                 let body = try builder.build()
@@ -213,7 +213,7 @@
                 #expect(!FileManager.default.fileExists(atPath: body.url.path))
             }
 
-            @Test func cleansMultipartBodyWhenRefreshThrows() async throws {
+            @Test func `cleans multipart body when refresh throws`() async throws {
                 let builder = try #require(try MultipartBody.Builder())
                 builder.addPart(name: "message", part: .init(name: "message", text: "hello"))
                 let body = try builder.build()
@@ -234,7 +234,7 @@
             }
         #endif
 
-        @Test func nilRefresherPreservesStandardBehavior() async throws {
+        @Test func `nil refresher preserves standard behavior`() async throws {
             let requests = RefreshRequestRecorder(behavior: .alwaysUnauthorized)
             let service = makeService(requests: requests, refresher: nil)
 
@@ -244,7 +244,7 @@
             #expect(requests.authorizationHeaders == ["Bearer expired-token"])
         }
 
-        @Test func exposesTrustPolicyInitializers() {
+        @Test func `exposes trust policy initializers`() {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 42
             let defaultService = NetworkService(configuration: configuration)

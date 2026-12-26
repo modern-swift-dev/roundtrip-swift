@@ -12,7 +12,7 @@
             .callIsActive, .internationalRoamingOff, .httpTooManyRedirects, .resourceUnavailable,
             .redirectToNonExistentLocation
         ])
-        func urlErrorMapsToNetworkUnreachable(code: URLError.Code) {
+        func `url error maps to network unreachable`(code: URLError.Code) {
             guard case .networkUnreachable = URLError(code).asApiError else {
                 Issue.record("Expected networkUnreachable")
                 return
@@ -23,7 +23,7 @@
             URLError.Code.cannotCloseFile, .cannotCreateFile, .cannotMoveFile, .cannotOpenFile,
             .cannotWriteToFile, .noPermissionsToReadFile
         ])
-        func urlErrorMapsToFileSystemError(code: URLError.Code) {
+        func `url error maps to file system error`(code: URLError.Code) {
             guard case .fileSystemError = URLError(code).asApiError else {
                 Issue.record("Expected fileSystemError")
                 return
@@ -31,7 +31,7 @@
         }
 
         @Test(arguments: [URLError.Code.unsupportedURL, .badURL, .fileDoesNotExist, .fileIsDirectory])
-        func urlErrorMapsToRequestEncodingFailed(code: URLError.Code) {
+        func `url error maps to request encoding failed`(code: URLError.Code) {
             guard case .requestEncodingFailed = URLError(code).asApiError else {
                 Issue.record("Expected requestEncodingFailed")
                 return
@@ -43,7 +43,7 @@
             .cannotDecodeRawData, .cannotParseResponse, .downloadDecodingFailedMidStream,
             .downloadDecodingFailedToComplete, .zeroByteResource
         ])
-        func urlErrorMapsToResponseDecodingFailed(code: URLError.Code) {
+        func `url error maps to response decoding failed`(code: URLError.Code) {
             guard case .responseDecodingFailed = URLError(code).asApiError else {
                 Issue.record("Expected responseDecodingFailed")
                 return
@@ -56,21 +56,21 @@
             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
             .appTransportSecurityRequiresSecureConnection
         ])
-        func urlErrorMapsToInsecureConnection(code: URLError.Code) {
+        func `url error maps to insecure connection`(code: URLError.Code) {
             guard case .insecureConnection = URLError(code).asApiError else {
                 Issue.record("Expected insecureConnection")
                 return
             }
         }
 
-        @Test func urlErrorCancelled() {
+        @Test func `url error cancelled`() {
             guard case .cancelled = URLError(.cancelled).asApiError else {
                 Issue.record("Expected cancelled")
                 return
             }
         }
 
-        @Test func urlErrorUnknownCode() {
+        @Test func `url error unknown code`() {
             guard case .unknown = URLError(.backgroundSessionWasDisconnected).asApiError else {
                 Issue.record("Expected unknown")
                 return
@@ -79,7 +79,7 @@
 
         // MARK: - Non-URLError Mapping
 
-        @Test func nonURLErrorMapsToUnknown() {
+        @Test func `non URL error maps to unknown`() {
             struct CustomError: Error {}
             let error = CustomError()
             let apiError = error.asApiError
@@ -90,14 +90,14 @@
             }
         }
 
-        @Test func cancellationErrorMapsToCancelled() {
+        @Test func `cancellation error maps to cancelled`() {
             guard case .cancelled = CancellationError().asApiError else {
                 Issue.record("Expected cancelled")
                 return
             }
         }
 
-        @Test func apiErrorReturnsSelf() {
+        @Test func `api error returns self`() {
             let apiError = ApiError.networkUnreachable
             let result = apiError.asApiError
             if case .networkUnreachable = result {
@@ -109,7 +109,7 @@
 
         // MARK: - Combine Fail Tests
 
-        @Test func failPublisher() {
+        @Test func `fail publisher`() {
             let apiError = ApiError.networkUnreachable
             let publisher: AnyPublisher<String, ApiError> = apiError.fail()
 
@@ -131,64 +131,64 @@
             }
         }
 
-        @Test func isCapturableUnknownWithRegularError() {
+        @Test func `is capturable unknown with regular error`() {
             struct RegularError: Error {}
             let apiError = ApiError.unknown(RegularError())
             #expect(apiError.isCapturable == false)
         }
 
-        @Test func isCapturableNetworkUnreachable() {
+        @Test func `is capturable network unreachable`() {
             let apiError = ApiError.networkUnreachable
             #expect(apiError.isCapturable == false)
         }
 
-        @Test func isCapturableInvalidURL() {
+        @Test func `is capturable invalid URL`() {
             let apiError = ApiError.invalidURL
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableInvalidStatusCode() {
+        @Test func `is capturable invalid status code`() {
             let apiError = ApiError.invalidStatusCode(404)
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableRequestEncodingFailed() {
+        @Test func `is capturable request encoding failed`() {
             let apiError = ApiError.requestEncodingFailed
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableResponseDecodingFailed() {
+        @Test func `is capturable response decoding failed`() {
             struct TestError: Error {}
             let apiError = ApiError.responseDecodingFailed(nil, TestError())
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableEmptyResponseBody() {
+        @Test func `is capturable empty response body`() {
             let apiError = ApiError.emptyResponseBody
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableInsecureConnection() {
+        @Test func `is capturable insecure connection`() {
             let apiError = ApiError.insecureConnection
             #expect(apiError.isCapturable == false)
         }
 
-        @Test func isCapturableFileSystemError() {
+        @Test func `is capturable file system error`() {
             let apiError = ApiError.fileSystemError
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableCancelled() {
+        @Test func `is capturable cancelled`() {
             let apiError = ApiError.cancelled
             #expect(apiError.isCapturable == false)
         }
 
-        @Test func isCapturableFileSizeTooBig() {
+        @Test func `is capturable file size too big`() {
             let apiError = ApiError.fileSizeTooBig(1024)
             #expect(apiError.isCapturable == true)
         }
 
-        @Test func isCapturableUnsupportedFileType() {
+        @Test func `is capturable unsupported file type`() {
             let apiError = ApiError.unsupportedFileType
             #expect(apiError.isCapturable == true)
         }

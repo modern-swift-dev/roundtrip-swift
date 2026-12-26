@@ -9,7 +9,7 @@ import Testing
 
     // MARK: - Part Initialization Tests
 
-    @Test func partInitWithFormData() {
+    @Test func `part init with form data`() {
         let params: [URLRequestBuilder.FormParameter] = [
             .init(name: "key", value: "value")
         ]
@@ -17,14 +17,14 @@ import Testing
         #expect(part.name == "field")
     }
 
-    @Test func partInitWithFileNameAndData() throws {
+    @Test func `part init with file name and data`() throws {
         let data = try #require("test data".data(using: .utf8))
         let part = MultipartBody.Part(name: "file", fileName: "test.txt", mimeType: URLRequestBuilder.MimeType.text.rawValue, data: data)
         #expect(part.name == "file")
         #expect(part.fileName == "test.txt")
     }
 
-    @Test func partInitWithFileURL() throws {
+    @Test func `part init with file URL`() throws {
         let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent("multipart-test-\(UUID()).txt")
         try "test content".write(to: tempFile, atomically: true, encoding: .utf8)
         defer {
@@ -40,7 +40,7 @@ import Testing
         #expect(part.fileName == "test.txt")
     }
 
-    @Test func partInitWithEncodable() throws {
+    @Test func `part init with encodable`() throws {
         struct TestData: Codable {
             let value: Int
         }
@@ -49,12 +49,12 @@ import Testing
         #expect(part.name == "data")
     }
 
-    @Test func partInitWithText() {
+    @Test func `part init with text`() {
         let part = MultipartBody.Part(name: "text", text: "hello world")
         #expect(part.name == "text")
     }
 
-    @Test func partIsSendable() {
+    @Test func `part is sendable`() {
         func requireSendable(_: (some Sendable).Type) {}
 
         requireSendable(MultipartBody.Part.self)
@@ -62,7 +62,7 @@ import Testing
 
     // MARK: - Builder Tests
 
-    @Test func builderCreatesBody() throws {
+    @Test func `builder creates body`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -75,7 +75,7 @@ import Testing
         body.cleanup()
     }
 
-    @Test func builderWritesAValidTextFieldDisposition() throws {
+    @Test func `builder writes a valid text field disposition`() throws {
         guard let builder = try MultipartBody.Builder("Boundary") else {
             Issue.record("Failed to create builder")
             return
@@ -89,7 +89,7 @@ import Testing
         #expect(content.contains("Content-Disposition: form-data; name=\"answers\"\r\n"))
     }
 
-    @Test func builderAddsBinaryPartFromData() throws {
+    @Test func `builder adds binary part from data`() throws {
         let data = try #require("binary content".data(using: .utf8))
 
         guard let builder = try MultipartBody.Builder() else {
@@ -104,7 +104,7 @@ import Testing
         body.cleanup()
     }
 
-    @Test func builderAddsBinaryPartFromFile() throws {
+    @Test func `builder adds binary part from file`() throws {
         let tempDir = FileManager.default.temporaryDirectory
         let sourceFile = tempDir.appendingPathComponent("source-multipart-\(UUID()).txt")
         try "source content".write(to: sourceFile, atomically: true, encoding: .utf8)
@@ -128,7 +128,7 @@ import Testing
         body.cleanup()
     }
 
-    @Test func builderAddsJsonPart() throws {
+    @Test func `builder adds json part`() throws {
         struct TestPayload: Codable {
             let id: Int
             let name: String
@@ -148,7 +148,7 @@ import Testing
         body.cleanup()
     }
 
-    @Test func builderAddsFormEncodedPart() throws {
+    @Test func `builder adds form encoded part`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -164,7 +164,7 @@ import Testing
         body.cleanup()
     }
 
-    @Test func builderWithMultipleParts() throws {
+    @Test func `builder with multiple parts`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -181,7 +181,7 @@ import Testing
         body.cleanup()
     }
 
-    @Test func builderEscapesHeaderNamesAndFilenames() throws {
+    @Test func `builder escapes header names and filenames`() throws {
         let data = try #require("payload".data(using: .utf8))
 
         guard let builder = try MultipartBody.Builder("Boundary") else {
@@ -201,7 +201,7 @@ import Testing
         #expect(!content.contains("file\"\r\n"))
     }
 
-    @Test func builderBuildTwiceThrows() throws {
+    @Test func `builder build twice throws`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -217,7 +217,7 @@ import Testing
         }
     }
 
-    @Test func builderIgnoresEmptyBinaryNameAndFilename() throws {
+    @Test func `builder ignores empty binary name and filename`() throws {
         let data = try #require("payload".data(using: .utf8))
 
         guard let builder = try MultipartBody.Builder("Boundary") else {
@@ -238,7 +238,7 @@ import Testing
         #expect(!content.contains("Content-Disposition"))
     }
 
-    @Test func buildThrowsForMissingFile() throws {
+    @Test func `build throws for missing file`() throws {
         let missingFile = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID()).txt")
         let builder = try #require(try MultipartBody.Builder("Boundary"))
 
@@ -257,7 +257,7 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: builder.url.path))
     }
 
-    @Test func buildThrowsForPartThatCannotBeEncoded() throws {
+    @Test func `build throws for part that cannot be encoded`() throws {
         let builder = try #require(try MultipartBody.Builder("Boundary"))
 
         builder.addJsonPart("number", data: [Double.nan])
@@ -265,7 +265,7 @@ import Testing
         #expect(throws: EncodingError.self) { _ = try builder.build() }
     }
 
-    @Test func buildThrowsForPartWithoutContent() throws {
+    @Test func `build throws for part without content`() throws {
         var part = MultipartBody.Part(name: "image", data: Data())
         part.data = nil
         let builder = try #require(try MultipartBody.Builder("Boundary"))
@@ -275,7 +275,7 @@ import Testing
         #expect(throws: ApiError.self) { _ = try builder.build() }
     }
 
-    @Test func builderLeavesOutEmptyForm() throws {
+    @Test func `builder leaves out empty form`() throws {
         let builder = try #require(try MultipartBody.Builder("Boundary"))
 
         builder.addPart(name: "form", part: .init(name: "form", formData: []))
@@ -285,7 +285,7 @@ import Testing
         #expect(try String(contentsOf: body.url, encoding: .utf8) == "\r\n--Boundary--\r\n")
     }
 
-    @Test func addPartUsesFileURLDefaultFilename() throws {
+    @Test func `add part uses file URL default filename`() throws {
         let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent("multipart-default-\(UUID()).txt")
         try "source content".write(to: tempFile, atomically: true, encoding: .utf8)
         defer {
@@ -313,7 +313,7 @@ import Testing
 
     // MARK: - MultipartBody Tests
 
-    @Test func bodyApplyToURLRequest() throws {
+    @Test func `body apply to URL request`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -332,7 +332,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Length") != nil)
     }
 
-    @Test func bodyApplyToBuilder() throws {
+    @Test func `body apply to builder`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return
@@ -353,7 +353,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type")?.contains("multipart/form-data") == true)
     }
 
-    @Test func bodyCleanup() throws {
+    @Test func `body cleanup`() throws {
         guard let builder = try MultipartBody.Builder() else {
             Issue.record("Failed to create builder")
             return

@@ -7,7 +7,7 @@ import Testing
 
 @Suite(.serialized) struct URLRequestBuilderMethodTests {
 
-    @Test func methodGet() throws {
+    @Test func `method get`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.get)
@@ -15,7 +15,7 @@ import Testing
         #expect(request.httpMethod == "GET")
     }
 
-    @Test func methodPost() throws {
+    @Test func `method post`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.post)
@@ -23,7 +23,7 @@ import Testing
         #expect(request.httpMethod == "POST")
     }
 
-    @Test func methodPut() throws {
+    @Test func `method put`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.put)
@@ -31,7 +31,7 @@ import Testing
         #expect(request.httpMethod == "PUT")
     }
 
-    @Test func methodDelete() throws {
+    @Test func `method delete`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.delete)
@@ -39,7 +39,7 @@ import Testing
         #expect(request.httpMethod == "DELETE")
     }
 
-    @Test func methodPatch() throws {
+    @Test func `method patch`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.patch)
@@ -47,7 +47,7 @@ import Testing
         #expect(request.httpMethod == "PATCH")
     }
 
-    @Test func methodHead() throws {
+    @Test func `method head`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.head)
@@ -55,7 +55,7 @@ import Testing
         #expect(request.httpMethod == "HEAD")
     }
 
-    @Test func methodConnect() throws {
+    @Test func `method connect`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.connect)
@@ -63,7 +63,7 @@ import Testing
         #expect(request.httpMethod == "CONNECT")
     }
 
-    @Test func methodOptions() throws {
+    @Test func `method options`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.options)
@@ -71,7 +71,7 @@ import Testing
         #expect(request.httpMethod == "OPTIONS")
     }
 
-    @Test func methodTrace() throws {
+    @Test func `method trace`() throws {
         let builder = URLRequestBuilder()
             .setHost("api.example.com")
             .setMethod(.trace)
@@ -79,7 +79,7 @@ import Testing
         #expect(request.httpMethod == "TRACE")
     }
 
-    @Test func methodDebugDescription() {
+    @Test func `method debug description`() {
         let method = URLRequestBuilder.Method.get
         // Access the method's rawValue to cover debugDescription
         #expect(method.rawValue == "GET")

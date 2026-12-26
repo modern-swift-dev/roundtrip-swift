@@ -6,7 +6,7 @@
     import Testing
 
     struct UploadSubscriptionMemoryTests {
-        @Test func cancellationReleasesBodyWhileSubscriptionIsRetained() throws {
+        @Test func `cancellation releases body while subscription is retained`() throws {
             let released = ReleaseFlag()
             let session = URLSession(configuration: .ephemeral)
             defer { session.invalidateAndCancel() }
@@ -25,7 +25,7 @@
         }
 
         @Test(arguments: [TransferKind.dataUpload, .fileUpload, .download])
-        func cancellationReleasesRequestBody(kind: TransferKind) throws {
+        func `cancellation releases request body`(kind: TransferKind) throws {
             let released = ReleaseFlag()
             let session = URLSession(configuration: .ephemeral)
             defer { session.invalidateAndCancel() }
