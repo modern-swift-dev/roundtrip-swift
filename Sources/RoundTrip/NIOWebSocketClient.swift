@@ -386,7 +386,7 @@
     // MARK: - Connection state
 
     /// Called once with `nil` when a pong arrives, or with the error that ends the connection.
-    typealias PongHandler = @Sendable ((any Error)?) -> Void
+    typealias PongHandler = @Sendable (any Error?) -> Void
 
     /// The state the frame handler shares with the tasks that use the connection.
     private final class Inbox: Sendable {

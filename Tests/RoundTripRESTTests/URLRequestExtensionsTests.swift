@@ -1,10 +1,10 @@
 import Foundation
-#if canImport(FoundationNetworking)
-    import FoundationNetworking
-#endif
 import RoundTrip
 @testable import RoundTripREST
 import Testing
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 
 @Suite(.serialized) struct URLRequestExtensionsTests {
     private func url() throws -> URL {

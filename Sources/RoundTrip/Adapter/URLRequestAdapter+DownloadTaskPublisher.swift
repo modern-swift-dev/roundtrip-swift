@@ -11,7 +11,7 @@
         /// Adapt the data-task with specified adapter
         /// - parameter: The adapter
         /// - returns: The adapted publisher
-        func adapt(_ adapter: (any URLRequestAdapter)?) throws -> URLSession.DownloadTaskPublisher {
+        func adapt(_ adapter: any URLRequestAdapter?) throws -> URLSession.DownloadTaskPublisher {
             if let adapter {
                 let adapted = adapter.adapt(request)
                 return .init(request: adapted, destination: destination, session: session, progress: progress, pendingUnitCount: pendingUnitCount)

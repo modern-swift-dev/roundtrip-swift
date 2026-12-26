@@ -1,9 +1,9 @@
 import Foundation
+import RoundTrip
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
 
 /// Extensions for URLRequest to simplify common REST operations.
 /// Provides fluent interface for configuring requests.

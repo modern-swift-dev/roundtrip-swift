@@ -216,7 +216,7 @@ private final class PongWait: Sendable {
 
     /// Sends the ping unless the wait already finished, then waits.
     /// - parameter send: Sends the ping, and calls its argument with the pong's outcome.
-    func wait(sending send: (@escaping @Sendable ((any Error)?) -> Void) -> Void) async throws {
+    func wait(sending send: (@escaping @Sendable (any Error?) -> Void) -> Void) async throws {
         try await withCheckedThrowingContinuation { continuation in
             let result: Result<Void, any Error>? = state.withLock { state in
                 if case let .finished(result) = state {
@@ -320,7 +320,7 @@ package extension WebSocketConnection {
             take()?.resume()
         }
 
-        func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
             guard let continuation = take() else {
                 return
             }

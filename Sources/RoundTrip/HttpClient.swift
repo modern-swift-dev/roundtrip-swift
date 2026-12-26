@@ -180,12 +180,7 @@ public final class HttpClient: Sendable {
                         return
                     }
 
-                    guard let url else {
-                        continuation.resume(throwing: URLError(.badServerResponse))
-                        return
-                    }
-
-                    guard let response = response as? HTTPURLResponse else {
+                    guard let url, let response = response as? HTTPURLResponse else {
                         continuation.resume(throwing: URLError(.badServerResponse))
                         return
                     }
@@ -368,7 +363,7 @@ public final class HttpClient: Sendable {
 public class HttpClientDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     /// Logs the error of a failed task, with its method and path.
-    public func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    public func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
         if let error {
             let method = task.currentRequest?.httpMethod ?? "??"
             let url = task.currentRequest?.url?.path ?? "??"

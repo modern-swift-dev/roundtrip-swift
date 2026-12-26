@@ -2,11 +2,11 @@
     import Combine
 #endif
 import Foundation
+import RoundTrip
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
 
 /// Base REST client implementation with support for API keys, custom headers,
 /// and standardized error handling
@@ -37,10 +37,10 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     public let baseURLProvider: any BaseURLProvider
 
     /// The Api Key
-    public let apiKeyProvider: (any ApiKeyProvider)?
+    public let apiKeyProvider: any ApiKeyProvider?
 
     /// The default http header provider
-    public let headerProvider: (any DefaultHttpHeaderProvider)?
+    public let headerProvider: any DefaultHttpHeaderProvider?
 
     /// The Default JSON Decoder for responses
     public let decoder: JSONDecoder
@@ -62,7 +62,7 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
             baseURLProvider: any BaseURLProvider,
             apiKeyProvider: any ApiKeyProvider,
             service: any NetworkServiceProtocol,
-            headerProvider: (any DefaultHttpHeaderProvider)?,
+            headerProvider: any DefaultHttpHeaderProvider?,
             errorSubject: PassthroughSubject<ApiError, Never>,
             decoder: JSONDecoder = RoundTripSupport.makeJSONDecoder(),
             encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
@@ -90,7 +90,7 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
             baseURLProvider: any BaseURLProvider,
             apiKeyProvider: any ApiKeyProvider,
             service: any NetworkServiceProtocol,
-            headerProvider: (any DefaultHttpHeaderProvider)?,
+            headerProvider: any DefaultHttpHeaderProvider?,
             decoder: JSONDecoder = RoundTripSupport.makeJSONDecoder(),
             encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()
         ) {

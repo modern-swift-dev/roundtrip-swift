@@ -38,7 +38,7 @@
     private struct RESTResponse: Codable, Equatable { let id: Int; let name: String }
     private struct RESTMultipartRequest: URLRequestConvertible, MultipartBodyConvertible {
         let body: MultipartBody?
-        let error: (any Error)?
+        let error: any Error?
         func buildRequest(baseUrl: URL?, encoder _: JSONEncoder) throws -> URLRequest {
             guard let baseUrl else {
                 throw ApiError.invalidURL
@@ -101,7 +101,7 @@
 
         private func client(
             baseURL: URL? = URL(string: "https://rest-client.example.com"), apiKey: String? = "test-api-key",
-            headers: [String: String] = [:], service: (any NetworkServiceProtocol)? = nil,
+            headers: [String: String] = [:], service: any NetworkServiceProtocol? = nil,
             errorSubject: PassthroughSubject<ApiError, Never> = .init()
         ) -> RestClient {
             RestClient(

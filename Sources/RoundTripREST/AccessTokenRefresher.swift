@@ -1,9 +1,9 @@
 import Foundation
+import RoundTrip
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
 
 /// Executes a request without applying access-token refresh behavior.
 public typealias NetworkRequestExecutor = @Sendable (URLRequest) async throws -> ApiResponse

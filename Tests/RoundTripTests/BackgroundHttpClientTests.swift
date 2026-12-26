@@ -39,7 +39,7 @@
             #expect(client.completionHandler != nil)
         }
 
-        @Test func uploadMissingFileThrowsBeforeStartingTransfer() throws {
+        @Test func uploadMissingFileThrowsBeforeStartingTransfer() {
             let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.missing.\(UUID().uuidString)")
             let missingFile = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)

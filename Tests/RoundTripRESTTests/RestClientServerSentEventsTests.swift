@@ -124,7 +124,7 @@
             #expect(await refresher.failedTokens == ["expired-token"])
         }
 
-        @Test(.timeLimit(.minutes(1))) func surfacesSecondUnauthorizedWithoutRetrying() async throws {
+        @Test(.timeLimit(.minutes(1))) func surfacesSecondUnauthorizedWithoutRetrying() async {
             let baseURL = Self.uniqueBaseURL()
             let url = baseURL.appendingPathComponent("events")
             StreamURLProtocol.register(url) { _ in
@@ -178,7 +178,7 @@
             }
         }
 
-        @Test(.timeLimit(.minutes(1))) func rejectsOtherContentTypesAndPublishesError() async throws {
+        @Test(.timeLimit(.minutes(1))) func rejectsOtherContentTypesAndPublishesError() async {
             let baseURL = Self.uniqueBaseURL()
             StreamURLProtocol.register(baseURL.appendingPathComponent("events")) { _ in
                 .init(headers: ["Content-Type": "application/json"], chunks: ["{}"])
@@ -235,7 +235,7 @@
             URL(string: "https://sse.example.com/\(UUID().uuidString)")!
         }
 
-        private func makeService(refresher: (any AccessTokenRefresher)? = nil) -> NetworkService {
+        private func makeService(refresher: any AccessTokenRefresher? = nil) -> NetworkService {
             NetworkService(configuration: StreamURLProtocol.configuration(), accessTokenRefresher: refresher)
         }
 

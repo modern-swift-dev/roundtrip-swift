@@ -145,7 +145,7 @@ public struct ServerSentEvents: AsyncSequence {
         }
 
         /// Waits for the next event on the caller's actor. Behaves as ``next()``.
-        public mutating func next(isolation actor: isolated (any Actor)?) async throws -> ServerSentEvent? {
+        public mutating func next(isolation actor: isolated any Actor?) async throws -> ServerSentEvent? {
             do {
                 while let byte = try await bytes.next(isolation: actor) {
                     if let event = parser.consume(byte) {

@@ -1,9 +1,9 @@
 import Foundation
+import RoundTrip
+import Testing
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
-import Testing
 
 @Suite(.serialized) struct URLRequestConvertibleTests {
     private static let testURL = URL(string: "https://api.example.com/test") ?? URL(fileURLWithPath: "/")

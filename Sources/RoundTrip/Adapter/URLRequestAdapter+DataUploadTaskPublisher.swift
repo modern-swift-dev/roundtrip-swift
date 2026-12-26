@@ -11,7 +11,7 @@
         /// Adapt the data-task with specified adapter
         /// - parameter: The adapter
         /// - returns: The adapted publisher
-        func adapt(_ adapter: (any URLRequestAdapter)?) throws -> URLSession.DataUploadTaskPublisher {
+        func adapt(_ adapter: any URLRequestAdapter?) throws -> URLSession.DataUploadTaskPublisher {
             if let adapter {
                 let adapted = adapter.adapt(request)
                 return .init(request: adapted, data: data, session: session, progress: progress)

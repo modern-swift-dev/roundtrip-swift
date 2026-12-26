@@ -28,15 +28,12 @@ struct BasicUsage {
 
     private static func makeRequest() throws -> URLRequest {
         guard let baseURL = ExampleConfiguration.baseURL,
-              let builder = URLRequestBuilder(baseURL: baseURL, path: "") else {
-            throw URLError(.badURL)
-        }
-
-        guard let request = builder
-            .setMethod(.get)
-            .addHeader(.accept(.json))
-            .addQueryParam(name: "source", value: "basic-usage")
-            .build() else {
+              let builder = URLRequestBuilder(baseURL: baseURL, path: ""),
+              let request = builder
+                  .setMethod(.get)
+                  .addHeader(.accept(.json))
+                  .addQueryParam(name: "source", value: "basic-usage")
+                  .build() else {
             throw URLError(.badURL)
         }
         return request

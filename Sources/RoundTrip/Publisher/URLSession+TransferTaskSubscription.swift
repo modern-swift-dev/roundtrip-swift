@@ -86,7 +86,7 @@
 
             /// Deliver the result of the task, unless the subscription was cancelled
             /// - parameter output: Creates the value to deliver. Not called after cancellation.
-            func complete(response: URLResponse?, error: (any Error)?, output: (URLResponse) throws -> SubscriberType.Input) {
+            func complete(response: URLResponse?, error: any Error?, output: (URLResponse) throws -> SubscriberType.Input) {
                 deliveryLock.lock()
                 defer {
                     deliveryLock.unlock()

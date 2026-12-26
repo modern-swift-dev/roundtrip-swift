@@ -36,10 +36,10 @@
             backing.invalidateAndCancel()
         }
 
-        private typealias Completion = @Sendable (URL?, URLResponse?, (any Error)?) -> Void
+        private typealias Completion = @Sendable (URL?, URLResponse?, any Error?) -> Void
         private let completion = Mutex<Completion?>(nil)
 
-        override func downloadTask(with request: URLRequest, completionHandler: @escaping @Sendable (URL?, URLResponse?, (any Error)?) -> Void) -> URLSessionDownloadTask {
+        override func downloadTask(with request: URLRequest, completionHandler: @escaping @Sendable (URL?, URLResponse?, any Error?) -> Void) -> URLSessionDownloadTask {
             completion.withLock { $0 = completionHandler }
             // A canceled task keeps this fixture independent of the network.
             let task = backing.downloadTask(with: request)

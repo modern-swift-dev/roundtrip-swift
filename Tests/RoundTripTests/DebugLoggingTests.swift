@@ -1,9 +1,9 @@
 import Foundation
+@testable import RoundTrip
+import Testing
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-@testable import RoundTrip
-import Testing
 
 struct DebugLoggingTests {
     @Test func debugMessageIsOnlyBuiltWhenLoggingIsEnabled() {

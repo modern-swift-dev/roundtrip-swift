@@ -3,6 +3,7 @@
 #endif
 import Dispatch
 import Foundation
+import RoundTrip
 #if canImport(Security)
     import Security
 #endif
@@ -10,7 +11,6 @@ import Foundation
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
 
 /// Network service implementation handling HTTP requests and responses
 /// Supports background operations and provides detailed metrics
@@ -28,7 +28,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// The Operation Queue
     private let queue: OperationQueue
 
-    private let accessTokenRefresher: (any AccessTokenRefresher)?
+    private let accessTokenRefresher: any AccessTokenRefresher?
 
     private static func makeQueue() -> OperationQueue {
         let queue = OperationQueue()
@@ -58,7 +58,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         public init(
             configuration: URLSessionConfiguration = .default,
             serverTrustPolicy: ServerTrustPolicy = .systemDefault,
-            accessTokenRefresher: (any AccessTokenRefresher)? = nil
+            accessTokenRefresher: any AccessTokenRefresher? = nil
         ) {
             let queue = Self.makeQueue()
             let headerObserver = NetworkServiceDelegate(serverTrustPolicy: serverTrustPolicy)
@@ -77,7 +77,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         /// - parameter accessTokenRefresher: Provides a new access token when the server answers `401`
         public init(
             configuration: URLSessionConfiguration = .default,
-            accessTokenRefresher: (any AccessTokenRefresher)? = nil
+            accessTokenRefresher: any AccessTokenRefresher? = nil
         ) {
             let queue = Self.makeQueue()
             let headerObserver = NetworkServiceDelegate()
@@ -451,10 +451,8 @@ public final class NetworkServiceDelegate: NSObject, URLSessionTaskDelegate, @un
     #if canImport(Combine)
         /// Log performance information for the application HTTP Request
         public func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting _: URLSessionTaskMetrics) {
-            if let response = task.response as? HTTPURLResponse {
-                if !response.allHeaderFields.isEmpty {
-                    httpHeaders.send(response.allHeaderFields)
-                }
+            if let response = task.response as? HTTPURLResponse, !response.allHeaderFields.isEmpty {
+                httpHeaders.send(response.allHeaderFields)
             }
         }
     #endif

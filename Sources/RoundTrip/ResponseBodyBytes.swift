@@ -46,7 +46,7 @@ import Foundation
                 try await next(isolation: nil)
             }
 
-            package mutating func next(isolation actor: isolated (any Actor)?) async throws -> UInt8? {
+            package mutating func next(isolation actor: isolated any Actor?) async throws -> UInt8? {
                 while index == chunk.count {
                     guard let next = try await chunks.next(isolation: actor) else {
                         // The chunk stream ends without an error when the iterating task is cancelled.
@@ -104,7 +104,7 @@ import Foundation
             chunks.yield(data)
         }
 
-        func urlSession(_ session: URLSession, task _: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        func urlSession(_ session: URLSession, task _: URLSessionTask, didCompleteWithError error: any Error?) {
             takeResponse()?.resume(throwing: error ?? URLError(.badServerResponse))
             chunks.finish(throwing: error)
             // A session retains its delegate until it is invalidated.

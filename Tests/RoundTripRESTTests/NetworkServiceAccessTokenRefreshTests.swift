@@ -265,7 +265,7 @@
 
         private func makeService(
             requests: RefreshRequestRecorder,
-            refresher: (any AccessTokenRefresher)?
+            refresher: any AccessTokenRefresher?
         ) -> NetworkService {
             RefreshURLProtocol.requests = requests
             let configuration = URLSessionConfiguration.ephemeral

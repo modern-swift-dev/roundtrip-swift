@@ -2,11 +2,11 @@
     import Combine
 #endif
 import Foundation
+import RoundTrip
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
 
 /// Protocol defining network operations for HTTP requests.
 /// Provides a lower-level interface for executing network operations compared to RestClientProtocol.

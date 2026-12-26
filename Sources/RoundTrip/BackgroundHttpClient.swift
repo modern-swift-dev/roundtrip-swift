@@ -263,7 +263,7 @@
 
         /// Why a transfer failed, or `nil` when it succeeded. `URLSession` reports no error for an
         /// HTTP error status.
-        static func failure(error: (any Error)?, response: URLResponse?) -> ApiError? {
+        static func failure(error: any Error?, response: URLResponse?) -> ApiError? {
             if let error {
                 return error.asApiError
             }
@@ -297,7 +297,7 @@
             }
         }
 
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
             guard let identifier = session.configuration.identifier, let currentURL = task.currentRequest?.url else {
                 return
             }

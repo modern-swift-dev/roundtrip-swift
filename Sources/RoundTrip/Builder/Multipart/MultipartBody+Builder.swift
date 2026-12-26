@@ -129,7 +129,7 @@ public extension MultipartBody {
 
         /// The first error, from writing the body or from a part that could not be added.
         /// ``build()`` throws it instead of returning a body without the part.
-        private var firstError: (any Error)?
+        private var firstError: any Error?
 
         /// The initializer
         /// - parameter boundary: The multipart boundary.
@@ -455,7 +455,7 @@ public extension MultipartBody {
 
 private extension Stream {
     /// The error that stopped the stream, if any.
-    var currentError: (any Error)? {
+    var currentError: any Error? {
         #if canImport(FoundationNetworking)
             // swift-corelibs-foundation traps when `streamError` is read from a stream without an error.
             guard streamStatus == .error else {

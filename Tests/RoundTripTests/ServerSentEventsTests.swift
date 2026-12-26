@@ -1,10 +1,10 @@
 import Foundation
-#if canImport(FoundationNetworking)
-    import FoundationNetworking
-#endif
 @testable import RoundTrip
 import Synchronization
 import Testing
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 
 struct ServerSentEventParserTests {
 
@@ -149,7 +149,7 @@ struct ServerSentEventParserTests {
         #expect(await consumer.result.isFailure)
     }
 
-    @Test func rejectsUnsuccessfulStatus() async throws {
+    @Test func rejectsUnsuccessfulStatus() async {
         let url = EventStreamURLProtocol.register(.init(statusCode: 503, chunks: ["data: x\n\n"]))
 
         await #expect {
@@ -162,7 +162,7 @@ struct ServerSentEventParserTests {
         }
     }
 
-    @Test func rejectsOtherContentTypes() async throws {
+    @Test func rejectsOtherContentTypes() async {
         let url = EventStreamURLProtocol.register(.init(contentType: "application/json", chunks: ["{}"]))
 
         await #expect {

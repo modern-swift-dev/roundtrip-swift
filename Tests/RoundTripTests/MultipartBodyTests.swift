@@ -1,9 +1,9 @@
 import Foundation
+import RoundTrip
+import Testing
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
-import Testing
 
 @Suite(.serialized) struct MultipartBodyTests {
 

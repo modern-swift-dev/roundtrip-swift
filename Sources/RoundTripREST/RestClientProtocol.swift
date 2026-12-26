@@ -2,11 +2,11 @@
     import Combine
 #endif
 import Foundation
+import RoundTrip
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-import RoundTrip
 
 /// Protocol defining a REST client capable of executing HTTP requests and handling responses.
 /// Supports standard REST operations, file uploads, and paginated results.
@@ -37,7 +37,7 @@ public protocol RestClientProtocol: Sendable {
     var baseURLProvider: any BaseURLProvider { get }
 
     /// The Api Key
-    var apiKeyProvider: (any ApiKeyProvider)? { get }
+    var apiKeyProvider: any ApiKeyProvider? { get }
 
     /// Returns the current API key from the configured provider, if available.
     func apiKey() async -> String?
@@ -46,7 +46,7 @@ public protocol RestClientProtocol: Sendable {
     func requireApiKey() async throws -> String
 
     /// The default http header provider
-    var headerProvider: (any DefaultHttpHeaderProvider)? { get }
+    var headerProvider: any DefaultHttpHeaderProvider? { get }
 
     /// The Default JSON Decoder for responses
     var decoder: JSONDecoder { get }

@@ -327,7 +327,7 @@
 
         private func client(
             _ server: LoopbackServer,
-            service: (any NetworkServiceProtocol)? = nil,
+            service: any NetworkServiceProtocol? = nil,
             headers: [String: String] = [:]
         ) -> RestClient {
             let service = service ?? NetworkService(configuration: .ephemeral)

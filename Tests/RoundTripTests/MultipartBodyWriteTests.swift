@@ -122,7 +122,7 @@ private final class PartialOutputStream: OutputStream {
 
     override func close() {}
 
-    override var streamError: (any Error)? {
+    override var streamError: any Error? {
         failureResult == -1 && !written.isEmpty ? CocoaError(.fileWriteOutOfSpace) : nil
     }
 

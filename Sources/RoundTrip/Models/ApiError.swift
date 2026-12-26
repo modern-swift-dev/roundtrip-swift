@@ -20,7 +20,7 @@ import Foundation
 public enum ApiError: Error {
 
     /// An unknown error from the network stack.
-    case unknown((any Error)?)
+    case unknown(any Error?)
 
     /// A `URLError` encountered, which prevented connecting to the server
     case networkUnreachable
