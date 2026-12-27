@@ -65,6 +65,10 @@ public enum PatchableValue<T: Codable & Sendable>: Codable, Sendable {
     }
 }
 
+extension PatchableValue: Equatable where T: Equatable {}
+
+extension PatchableValue: Hashable where T: Hashable {}
+
 /// Synthesized `Encodable` conformances call this overload for `PatchableValue` properties.
 public extension KeyedEncodingContainer {
 

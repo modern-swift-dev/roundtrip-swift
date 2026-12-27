@@ -28,4 +28,17 @@ do {
 }
 ```
 
+## Dates
+
+The clients read ISO 8601 dates with or without a fraction of a second, and write whole seconds. To write milliseconds, pass an encoder that uses `.iso8601WithMilliseconds`. An encoder of your own replaces the default one, so set the other strategies you need as well.
+
+```swift
+let encoder = JSONEncoder()
+encoder.dateEncodingStrategy = .iso8601WithMilliseconds
+```
+
+If you pass your own `JSONDecoder`, `.iso8601WithOptionalFraction` reads both forms on every platform version.
+
+## Observing errors
+
 Subscribe to the error subject passed to `RestClient` if the app needs to observe REST `ApiError` values centrally. Request-specific code should still handle errors where it starts the request.

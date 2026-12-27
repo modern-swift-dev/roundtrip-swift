@@ -191,4 +191,19 @@ import Testing
 
         #expect(json.contains("123"))
     }
+
+    // MARK: - Equality
+
+    @Test func `compares states and values`() {
+        #expect(PatchableValue.modified("a") == .modified("a"))
+        #expect(PatchableValue.modified("a") != .modified("b"))
+        #expect(PatchableValue<String>.unmodified == .unmodified)
+        #expect(PatchableValue<String>.unmodified != .deleted)
+        #expect(PatchableValue<String>.deleted == .deleted)
+    }
+
+    @Test func `hashes states and values`() {
+        let values: Set<PatchableValue<Int>> = [.modified(1), .modified(1), .modified(2), .deleted, .deleted, .unmodified]
+        #expect(values.count == 4)
+    }
 }

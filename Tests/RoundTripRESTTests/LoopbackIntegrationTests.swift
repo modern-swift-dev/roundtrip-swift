@@ -112,6 +112,74 @@
             }
         }
 
+        /// An upload whose request sets only what the test gives it.
+        private struct Upload: URLRequestConvertible, MultipartBodyConvertible {
+            var method: String?
+            var accept: String?
+
+            func buildRequest(baseUrl: URL?, encoder _: JSONEncoder) throws -> URLRequest {
+                var request = try URLRequest(url: #require(baseUrl).appending(path: "upload"))
+                if let method {
+                    request.httpMethod = method
+                }
+                if let accept {
+                    request.setValue(accept, forHTTPHeaderField: "Accept")
+                }
+                return request
+            }
+
+            func multiPartBody(encoder _: JSONEncoder) throws -> MultipartBody {
+                try #require(try MultipartBody.Builder()).addBinaryPart("file", fileName: "a.txt", data: Data("content".utf8)).build()
+            }
+        }
+
+        @Test(arguments: [
+            (Upload(method: "PUT", accept: "application/zip"), "PUT", "application/zip"),
+            (Upload(method: "PATCH"), "PATCH", "application/json"),
+            (Upload(accept: "*/*"), "POST", "application/json"),
+            (Upload(), "POST", "application/json")
+        ])
+        private func `multipart keeps the method and accept header of the request`(upload: Upload, method: String, accept: String) async throws {
+            let received = Mutex<[LoopbackRequest]>([])
+            let server = try LoopbackServer.start { request, connection in
+                received.withLock { $0.append(request) }
+                try connection.respond(status: 200)
+            }
+            defer { server.stop() }
+
+            let _: ApiResponse = try await client(server).postMultipart(request: upload, validStatusCode: [200])
+
+            let request = try #require(received.withLock { $0 }.first)
+            #expect(request.method == method)
+            #expect(request.header("Accept") == accept)
+            #expect(request.header("Content-Type")?.hasPrefix("multipart/form-data; boundary=") == true)
+        }
+
+        @Test func `uploads a file without decoding the response`() async throws {
+            let received = Mutex<[LoopbackRequest]>([])
+            let server = try LoopbackServer.start { request, connection in
+                received.withLock { $0.append(request) }
+                try connection.respond(status: 200, body: Data([0, 1, 255]))
+            }
+            defer { server.stop() }
+            let file = FileManager.default.temporaryDirectory.appending(path: "roundtrip-raw-upload-\(UUID())")
+            try Data("content".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let progress = Progress(totalUnitCount: 1)
+
+            let response: ApiResponse = try await client(server).upload(
+                request: Upload(method: "PUT"),
+                fileUrl: file,
+                progress: progress,
+                validStatusCode: [200]
+            )
+
+            #expect(response.data == Data([0, 1, 255]))
+            let request = try #require(received.withLock { $0 }.first)
+            #expect(request.method == "PUT")
+            #expect(request.body == Data("content".utf8))
+        }
+
         // MARK: Server-sent events
 
         @Test func `streams server sent events`() async throws {

@@ -35,7 +35,7 @@ import Foundation
     @usableFromInline package static func makeJSONDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .throw
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .iso8601WithOptionalFraction
         decoder.dataDecodingStrategy = .base64
         decoder.keyDecodingStrategy = .useDefaultKeys
         return decoder

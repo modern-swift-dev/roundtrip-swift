@@ -106,7 +106,25 @@ public protocol RestClientProtocol: Sendable {
         validStatusCode: [Int]
     ) async throws -> ApiOperationResult<ResponseType>
 
+    /// Uploads a file without decoding the response
+    /// - Parameters:
+    ///   - request: The request containing upload details
+    ///   - fileUrl: Local URL of file to upload
+    ///   - progress: Optional progress tracking
+    ///   - validStatusCode: HTTP status codes considered valid for this request
+    /// - Returns: Raw API response with status code and data
+    /// - Throws: ApiError if upload fails
+    func upload(
+        request: some URLRequestConvertible,
+        fileUrl: URL,
+        progress: Progress?,
+        validStatusCode: [Int]
+    ) async throws -> ApiResponse
+
     /// Executes a multipart form request and decodes the response
+    ///
+    /// The method and `Accept` header of the request are kept. A request that sets neither is sent
+    /// as `POST` and accepts `application/json`.
     /// - Parameters:
     ///   - request: The multipart request specification
     ///   - progress: Optional progress tracking
@@ -120,6 +138,9 @@ public protocol RestClientProtocol: Sendable {
     ) async throws -> ApiOperationResult<ResponseType>
 
     /// Executes a multipart form request without decoding the response
+    ///
+    /// The method and `Accept` header of the request are kept. A request that sets neither is sent
+    /// as `POST` and accepts `application/json`.
     /// - Parameters:
     ///   - request: The multipart request specification
     ///   - progress: Optional progress tracking
@@ -169,6 +190,22 @@ public extension RestClientProtocol {
             request: createRequest(request).acceptingServerSentEvents(),
             validStatusCode: validStatusCode
         )
+    }
+}
+
+public extension RestClientProtocol {
+    /// Uploads a file through ``networkService`` without decoding the response.
+    ///
+    /// The request gets the base URL and default headers from ``createRequest(_:)``.
+    func upload(
+        request: some URLRequestConvertible,
+        fileUrl: URL,
+        progress: Progress?,
+        validStatusCode: [Int]
+    ) async throws -> ApiResponse {
+        let response = try await networkService.upload(request: createRequest(request), fileUrl: fileUrl, timeout: 3600, progress: progress)
+        try response.checkForStatusCodeValidity(validStatusCode: validStatusCode)
+        return response
     }
 }
 

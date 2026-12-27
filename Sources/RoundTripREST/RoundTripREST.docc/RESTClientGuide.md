@@ -63,6 +63,12 @@ let states = socket.$state.sink { state in
 socket.connect()
 ```
 
+## Uploads
+
+`upload(request:fileUrl:progress:validStatusCode:)` and `postMultipart(request:progress:validStatusCode:)` return a decoded `ApiOperationResult`, or an `ApiResponse` when the response has no body or is not JSON.
+
+`postMultipart` keeps the method and `Accept` header of the request, so it also sends `PUT` and `PATCH` uploads. A request that sets neither is sent as `POST` and accepts `application/json`.
+
 ## Multipart cleanup
 
 `postMultipart` removes the temporary body file after completion, including when request construction fails. `NetworkService` retains the same file through an access-token refresh and retry, then removes it on success or failure. It does not load a second copy of the upload into memory for retry.

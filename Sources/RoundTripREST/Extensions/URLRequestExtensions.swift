@@ -236,15 +236,26 @@ public extension URLRequest {
                 authorization(authorizations)
             }
         }
-        multipartHeaders(for: body)
+        post()
+        acceptJson()
+        self = body.apply(self)
         httpBody = data
         return self
     }
 
-    /// Set the method and headers of a multipart request whose body is uploaded from its file
+    /// Set the headers of a multipart request whose body is uploaded from its file, and the method
+    /// and `Accept` header where the request has none of its own
+    ///
+    /// `GET`, the method of a new request, and `Accept: */*`, which `URLRequestBuilder` adds to
+    /// every request, count as not set.
     internal mutating func multipartHeaders(for body: MultipartBody) {
-        post()
-        acceptJson()
+        if httpMethod == nil || httpMethod == "GET" {
+            post()
+        }
+        let accept = value(forHTTPHeaderField: "Accept")
+        if accept == nil || accept == URLRequestBuilder.MimeType.any.rawValue {
+            acceptJson()
+        }
         self = body.apply(self)
     }
 

@@ -29,7 +29,7 @@ Add RoundTrip to a Swift Package Manager manifest:
 dependencies: [
     .package(
         url: "https://github.com/modern-swift-dev/roundtrip-swift.git",
-        from: "2.1.0"
+        from: "2.2.0"
     )
 ]
 ```

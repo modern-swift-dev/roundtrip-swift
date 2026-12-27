@@ -272,19 +272,38 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         progress: Progress? = nil,
         validStatusCode: [Int] = [200, 201]
     ) async throws -> ApiOperationResult<ResponseType> {
-        let response: ApiResponse
+        try await decode(
+            upload(
+                request: request,
+                fileUrl: fileUrl,
+                progress: progress,
+                validStatusCode: validStatusCode
+            )
+        )
+    }
+
+    /// Upload a file without decoding the response
+    public func upload(
+        request: some URLRequestConvertible,
+        fileUrl: URL,
+        progress: Progress? = nil,
+        validStatusCode: [Int] = [200, 201]
+    ) async throws -> ApiResponse {
         do {
             let request = try createRequest(request)
-            response = try await networkService.upload(request: request, fileUrl: fileUrl, timeout: 3600, progress: progress)
+            let response = try await networkService.upload(request: request, fileUrl: fileUrl, timeout: 3600, progress: progress)
             try validateResponse(response: response, validStatusCode: validStatusCode)
+            return response
         } catch {
             publish(error)
             throw error
         }
-        return try decode(response)
     }
 
-    /// Post a multipart request
+    /// Send a multipart request
+    ///
+    /// The method and `Accept` header of the request are kept. A request that sets neither is sent
+    /// as `POST` and accepts `application/json`.
     public func postMultipart<ResponseType: Decodable>(
         request: some URLRequestConvertible & MultipartBodyConvertible,
         progress: Progress? = nil,
@@ -299,7 +318,10 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         )
     }
 
-    /// Post a multipart request
+    /// Send a multipart request without decoding the response
+    ///
+    /// The method and `Accept` header of the request are kept. A request that sets neither is sent
+    /// as `POST` and accepts `application/json`.
     public func postMultipart(
         request: some URLRequestConvertible & MultipartBodyConvertible,
         progress: Progress? = nil,
