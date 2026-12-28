@@ -160,7 +160,7 @@
                     .connectTimeout(timeout)
                     .connect(host: endpoint.host, port: endpoint.port) { channel in
                         channel.eventLoop.makeCompletedFuture {
-                            try (channel, configure(channel, endpoint: endpoint, head: head, inbox: inbox))
+                            try (channel, configure(channel, endpoint: endpoint, head: head, inbox: inbox, abort: abort))
                         }
                     }
             } catch {
@@ -168,7 +168,7 @@
             }
 
             let timer = channel.eventLoop.scheduleTask(in: timeout) {
-                abort.abort(.timedOut, channel: channel)
+                abort.abort(URLError(.timedOut), channel: channel)
             }
             defer { timer.cancel() }
 
@@ -177,7 +177,7 @@
                 let result = try await withTaskCancellationHandler {
                     try await upgrade.get()
                 } onCancel: {
-                    abort.abort(.cancelled, channel: channel)
+                    abort.abort(URLError(.cancelled), channel: channel)
                 }
                 switch result {
                     case .upgraded:
@@ -188,13 +188,14 @@
                 }
             } catch {
                 channel.close(promise: nil)
-                if let code = abort.reason {
-                    throw URLError(code)
+                let reason = abort.reason
+                if let reason = reason as? URLError {
+                    throw reason
                 }
-                if error is ApiError || error is URLError {
+                if error is ApiError {
                     throw error
                 }
-                throw error is NIOHTTPClientUpgradeError ? URLError(.badServerResponse) : transportError(error)
+                throw error is NIOHTTPClientUpgradeError ? URLError(.badServerResponse) : transportError(reason ?? error)
             }
         }
 
@@ -209,13 +210,18 @@
             _ channel: any Channel,
             endpoint: Endpoint,
             head: HTTPRequestHead,
-            inbox: Inbox
+            inbox: Inbox,
+            abort: HandshakeAbort
         ) throws -> EventLoopFuture<UpgradeResult> {
             let pipeline = channel.pipeline.syncOperations
             if endpoint.usesTLS {
                 let serverHostname = (try? SocketAddress(ipAddress: endpoint.host, port: 0)) == nil ? endpoint.host : nil
                 try pipeline.addHandler(NIOSSLClientHandler(context: tlsContext.get(), serverHostname: serverHostname))
             }
+
+            let streamEnd = HandshakeStreamEndHandler(abort: abort)
+            try pipeline.addHandler(streamEnd)
+            let boundStreamEnd = NIOLoopBound(streamEnd, eventLoop: channel.eventLoop)
 
             // `FrameHandler` answers protocol errors itself: `WebSocketProtocolErrorHandler` can
             // close the channel before it forwards the error, which hides why the connection ended.
@@ -232,6 +238,7 @@
                         ),
                         FrameHandler(inbox: inbox)
                     )
+                    channel.pipeline.syncOperations.removeHandler(boundStreamEnd.value, promise: nil)
                     return .upgraded
                 }
             }
@@ -340,26 +347,46 @@
         }
     }
 
-    /// Records why the client gave up on a handshake, and closes its channel once.
+    /// Records the first reason why a handshake can't complete.
     private final class HandshakeAbort: Sendable {
-        private let code = Mutex<URLError.Code?>(nil)
+        private let error = Mutex<any Error?>(nil)
 
-        var reason: URLError.Code? {
-            code.withLock { $0 }
+        var reason: any Error? {
+            error.withLock { $0 }
         }
 
-        func abort(_ reason: URLError.Code, channel: any Channel) {
-            let isFirst = code.withLock { code in
-                guard code == nil else {
-                    return false
-                }
-                code = reason
-                return true
-            }
-            if isFirst {
-                channel.close(promise: nil)
-            }
+        func record(_ reason: any Error) {
+            error.withLock { $0 = $0 ?? reason }
         }
+
+        /// Gives up on the handshake and closes its channel.
+        func abort(_ reason: URLError, channel: any Channel) {
+            record(reason)
+            channel.close(promise: nil)
+        }
+    }
+
+    /// Holds back the end of the connection while the handshake runs.
+    ///
+    /// SwiftNIO adds the WebSocket handlers one event loop tick after it reads the handshake response.
+    /// The server can close the connection in between. The HTTP handlers must not see that, because
+    /// they would drop the frames that arrived with the response. The channel removes its handlers
+    /// after those frames are delivered, which ends the handshake or the inbox.
+    private final class HandshakeStreamEndHandler: ChannelInboundHandler, RemovableChannelHandler {
+        typealias InboundIn = ByteBuffer
+
+        private let abort: HandshakeAbort
+
+        init(abort: HandshakeAbort) {
+            self.abort = abort
+        }
+
+        /// The transport closes the channel after an error.
+        func errorCaught(context _: ChannelHandlerContext, error: any Error) {
+            abort.record(error)
+        }
+
+        func channelInactive(context _: ChannelHandlerContext) {}
     }
 
     /// Captures the head of a response that declines the upgrade, then closes the channel.
@@ -650,6 +677,11 @@
         func channelInactive(context: ChannelHandlerContext) {
             inbox.fail(URLError(.networkConnectionLost))
             context.fireChannelInactive()
+        }
+
+        /// A connection that ended during the handshake was inactive before this handler was added.
+        func handlerRemoved(context _: ChannelHandlerContext) {
+            inbox.fail(URLError(.networkConnectionLost))
         }
 
         private func receiveClose(_ frame: WebSocketFrame, context: ChannelHandlerContext) {

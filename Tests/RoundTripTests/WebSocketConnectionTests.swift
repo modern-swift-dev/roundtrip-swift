@@ -213,6 +213,50 @@
             #expect(socket.closeCode == .normalClosure)
         }
 
+        /// The end of the connection can reach the client together with the handshake response.
+        @Test func `delivers messages and close code when server closes right after accepting`() async throws {
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request, greeting: "1")
+                try connection.writeText("2")
+                try connection.writeClose(code: 1008, reason: "rejected")
+            }
+            defer { server.stop() }
+
+            for _ in 0 ..< 100 {
+                let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+                var received: [WebSocketConnection.Message] = []
+                for try await message in socket {
+                    received.append(message)
+                }
+
+                #expect(received == [.text("1"), .text("2")])
+                #expect(socket.closeCode == .policyViolation)
+                #expect(socket.closeReason == Data("rejected".utf8))
+                await expectSendingFails(on: socket)
+            }
+        }
+
+        @Test func `iteration throws when server drops connection right after accepting`() async throws {
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request, greeting: "1")
+            }
+            defer { server.stop() }
+
+            for _ in 0 ..< 100 {
+                let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+                var received: [WebSocketConnection.Message] = []
+                await #expect(throws: (any Error).self) {
+                    for try await message in socket {
+                        received.append(message)
+                    }
+                }
+
+                #expect(received == [.text("1")])
+                #expect(socket.closeCode == nil)
+                await expectSendingFails(on: socket)
+            }
+        }
+
         @Test func `server close exposes code and reason`() async throws {
             let server = try await WebSocketTestServer.start()
             defer { server.stop() }
@@ -597,6 +641,18 @@
                 }
             }
         #endif
+
+        /// Expects a message and a ping to fail on a connection that ended, before the ping's timeout.
+        private func expectSendingFails(on socket: WebSocketConnection, sourceLocation: SourceLocation = #_sourceLocation) async {
+            await #expect(throws: (any Error).self, sourceLocation: sourceLocation) {
+                try await socket.send(.text("late"))
+            }
+            await #expect(sourceLocation: sourceLocation) {
+                try await socket.ping()
+            } throws: { error in
+                (error as? URLError)?.code != .timedOut
+            }
+        }
 
         /// Expects the server to receive a client close frame with a code, and a reason when one is given.
         ///
