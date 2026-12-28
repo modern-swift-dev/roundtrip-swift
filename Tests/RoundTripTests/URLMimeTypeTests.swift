@@ -1,165 +1,72 @@
-#if canImport(UniformTypeIdentifiers)
-    import Foundation
-    import RoundTrip
-    import Testing
-    import UniformTypeIdentifiers
+import Foundation
+import RoundTrip
+import Testing
 
-    @Suite(.serialized) struct URLMimeTypeTests {
+struct URLMimeTypeTests {
+    /// The types of Apple platforms, which Linux must give too.
+    @Test(arguments: [
+        ("pdf", "application/pdf"),
+        ("rtf", "text/rtf"),
+        ("txt", "text/plain"),
+        ("csv", "text/csv"),
+        ("tsv", "text/tab-separated-values"),
+        ("md", "text/markdown"),
+        ("htm", "text/html"),
+        ("html", "text/html"),
+        ("css", "text/css"),
+        ("js", "text/javascript"),
+        ("json", "application/json"),
+        ("xml", "application/xml"),
+        ("yaml", "application/x-yaml"),
+        ("yml", "application/x-yaml"),
+        ("ics", "text/calendar"),
+        ("vcf", "text/vcard"),
+        ("epub", "application/epub+zip"),
+        ("zip", "application/zip"),
+        ("gz", "application/gzip"),
+        ("tgz", "application/gzip"),
+        ("bmp", "image/bmp"),
+        ("png", "image/png"),
+        ("gif", "image/gif"),
+        ("jpg", "image/jpeg"),
+        ("jpeg", "image/jpeg"),
+        ("heic", "image/heic"),
+        ("heif", "image/heif"),
+        ("svg", "image/svg+xml"),
+        ("webp", "image/webp"),
+        ("WEBP", "image/webp"),
+        ("avif", "image/avif"),
+        ("tif", "image/tiff"),
+        ("tiff", "image/tiff"),
+        ("mp3", "audio/mpeg"),
+        ("m4a", "audio/x-m4a"),
+        ("wav", "audio/vnd.wave"),
+        ("aac", "audio/aac"),
+        ("mpg", "video/mpeg"),
+        ("mpeg", "video/mpeg"),
+        ("m4v", "video/x-m4v"),
+        ("mp4", "video/mp4"),
+        ("mpg4", "video/mp4"),
+        ("mp4v", "video/mp4"),
+        ("mov", "video/quicktime"),
+        ("qt", "video/quicktime"),
+        ("webm", "video/webm"),
+        ("doc", "application/msword"),
+        ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        ("xls", "application/vnd.ms-excel"),
+        ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        ("xlsm", "application/vnd.ms-excel.sheet.macroenabled.12"),
+        ("xlsb", "application/vnd.ms-excel.sheet.binary.macroenabled.12"),
+        ("ppt", "application/vnd.ms-powerpoint"),
+        ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ("pptm", "application/vnd.ms-powerpoint.presentation.macroenabled.12"),
+        ("usdz", "model/vnd.usdz+zip"),
+        ("xyz123", "application/octet-stream"),
+        ("", "application/octet-stream")
+    ])
+    func `gives the MIME type of a file extension`(fileExtension: String, mimeType: String) {
+        let name = fileExtension.isEmpty ? "file" : "file.\(fileExtension)"
 
-        // MARK: - preferedMimeType Tests
-
-        @Test func `prefered mime type for PDF`() {
-            let url = URL(fileURLWithPath: "/tmp/test.pdf")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "application/pdf")
-        }
-
-        @Test func `prefered mime type for PNG`() {
-            let url = URL(fileURLWithPath: "/tmp/test.png")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "image/png")
-        }
-
-        @Test func `prefered mime type for JPEG`() {
-            let url = URL(fileURLWithPath: "/tmp/test.jpg")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "image/jpeg")
-        }
-
-        @Test func `prefered mime type for JPG`() {
-            let url = URL(fileURLWithPath: "/tmp/test.jpeg")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "image/jpeg")
-        }
-
-        @Test func `prefered mime type for GIF`() {
-            let url = URL(fileURLWithPath: "/tmp/test.gif")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "image/gif")
-        }
-
-        @Test func `prefered mime type for SVG`() {
-            let url = URL(fileURLWithPath: "/tmp/test.svg")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "image/svg+xml")
-        }
-
-        @Test func `prefered mime type for JSON`() {
-            let url = URL(fileURLWithPath: "/tmp/test.json")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "application/json")
-        }
-
-        @Test func `prefered mime type for XML`() {
-            let url = URL(fileURLWithPath: "/tmp/test.xml")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "text/xml" || mimeType == "application/xml")
-        }
-
-        @Test func `prefered mime type for HTML`() {
-            let url = URL(fileURLWithPath: "/tmp/test.html")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "text/html")
-        }
-
-        @Test func `prefered mime type for HTM`() {
-            let url = URL(fileURLWithPath: "/tmp/test.htm")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "text/html")
-        }
-
-        @Test func `prefered mime type for CSS`() {
-            let url = URL(fileURLWithPath: "/tmp/test.css")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "text/css")
-        }
-
-        @Test func `prefered mime type for JS`() {
-            let url = URL(fileURLWithPath: "/tmp/test.js")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("javascript"))
-        }
-
-        @Test func `prefered mime type for TXT`() {
-            let url = URL(fileURLWithPath: "/tmp/test.txt")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "text/plain")
-        }
-
-        @Test func `prefered mime type for CSV`() {
-            let url = URL(fileURLWithPath: "/tmp/test.csv")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "text/csv")
-        }
-
-        @Test func `prefered mime type for MP3`() {
-            let url = URL(fileURLWithPath: "/tmp/test.mp3")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "audio/mpeg")
-        }
-
-        @Test func `prefered mime type for MP4`() {
-            let url = URL(fileURLWithPath: "/tmp/test.mp4")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("mp4") || mimeType.contains("video"))
-        }
-
-        @Test func `prefered mime type for ZIP`() {
-            let url = URL(fileURLWithPath: "/tmp/test.zip")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType == "application/zip")
-        }
-
-        @Test func `prefered mime type for DOC`() {
-            let url = URL(fileURLWithPath: "/tmp/test.doc")
-            let mimeType = url.preferedMimeType
-            // Different systems may return different MIME types for .doc
-            #expect(mimeType == "application/msword" || mimeType == "application/vnd.ms-word")
-        }
-
-        @Test func `prefered mime type for DOCX`() {
-            let url = URL(fileURLWithPath: "/tmp/test.docx")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("openxmlformats") || mimeType.contains("word"))
-        }
-
-        @Test func `prefered mime type for XLS`() {
-            let url = URL(fileURLWithPath: "/tmp/test.xls")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("excel") || mimeType.contains("ms-excel"))
-        }
-
-        @Test func `prefered mime type for XLSX`() {
-            let url = URL(fileURLWithPath: "/tmp/test.xlsx")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("openxmlformats") || mimeType.contains("spreadsheet"))
-        }
-
-        @Test func `prefered mime type for PPT`() {
-            let url = URL(fileURLWithPath: "/tmp/test.ppt")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("powerpoint") || mimeType.contains("presentation"))
-        }
-
-        @Test func `prefered mime type for PPTX`() {
-            let url = URL(fileURLWithPath: "/tmp/test.pptx")
-            let mimeType = url.preferedMimeType
-            #expect(mimeType.contains("openxmlformats") || mimeType.contains("presentation"))
-        }
-
-        @Test func `prefered mime type for unknown extension`() {
-            let url = URL(fileURLWithPath: "/tmp/test.xyz123")
-            let mimeType = url.preferedMimeType
-            // Should return default for unknown extension
-            #expect(mimeType == "application/octet-stream")
-        }
-
-        @Test func `prefered mime type for no extension`() {
-            let url = URL(fileURLWithPath: "/tmp/testfile")
-            let mimeType = url.preferedMimeType
-            // Should return default for no extension
-            #expect(mimeType == "application/octet-stream")
-        }
+        #expect(URL(fileURLWithPath: "/tmp").appendingPathComponent(name).preferedMimeType == mimeType)
     }
-
-#endif
+}

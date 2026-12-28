@@ -26,7 +26,7 @@ public extension URLRequestBuilder {
         /// Mp3
         case mp3 = "audio/mpeg"
 
-        /// Mp4
+        /// MP4 audio. The `mp4` extension gives ``m4v``, the MP4 video type.
         case mp4 = "audio/mp4"
 
         /// MP4 Video
@@ -102,7 +102,8 @@ public extension URLRequestBuilder {
         /// Returns the MIME type for a file extension without its dot, such as `pdf`.
         ///
         /// The match is case-sensitive against lowercase extensions. An extension that is not known,
-        /// `PDF` included, gives ``URLRequestBuilder/MimeType/binary``.
+        /// `PDF` included, gives ``URLRequestBuilder/MimeType/binary``. For the type of a file, which this
+        /// enum may not list, use `URL.preferedMimeType`.
         public static func mimeType(forExtension fileExtension: String) -> MimeType {
             extensionMap[fileExtension] ?? .binary
         }
@@ -129,7 +130,7 @@ public extension URLRequestBuilder {
             "jscript": .javascript,
             "css": .css,
             "mp3": .mp3,
-            "mp4": .mp4,
+            "mp4": .m4v,
             "m4v": .m4v,
             "json": .json,
             "xml": .xml

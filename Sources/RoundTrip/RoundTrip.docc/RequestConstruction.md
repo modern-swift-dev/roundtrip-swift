@@ -32,6 +32,8 @@ For a partial update, give the properties of the body the type ``PatchableValue`
 
 Header names are case-insensitive: setting `accept` replaces the default `Accept: */*`. `.acceptLanguage(Locale)` sends the BCP 47 identifier without its Unicode extension, such as `zh-Hans-HK`.
 
+`URL.preferedMimeType` gives the MIME type for the extension of a file, and `URLRequestBuilder.MimeType.mimeType(forExtension:)` gives one of the cases of the enum. Both give `application/octet-stream` for a type that they do not know. Linux knows fewer types than Apple platforms, which ask Uniform Type Identifiers, so set the type yourself for a less common file.
+
 `build()` returns an optional because URL components may not form a valid URL. Treat a nil result as request encoding failure before starting a transfer.
 
 For reusable request definitions, conform a value type to ``URLRequestConvertible``. Its `buildRequest(baseUrl:encoder:)` method lets a REST client supply the base URL and JSON encoder.
