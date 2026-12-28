@@ -1,4 +1,4 @@
-#if canImport(Combine)
+#if canImport(Combine) && !os(watchOS)
     import Combine
     import Foundation
     #if canImport(FoundationNetworking)
