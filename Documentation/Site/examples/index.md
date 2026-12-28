@@ -171,6 +171,8 @@ The `next` request gets the default headers, but not headers that `FirstPage` se
 
 `PatchableValue` separates "leave this field alone" from "set it to `null`". An `.unmodified` property is left out of the JSON.
 
+This works for a property of a keyed container: with synthesized `Codable`, or passed to `encode(_:forKey:)` or `encodeIfPresent(_:forKey:)` in a hand-written conformance. An optional property leaves out the key for `nil` too, and decodes `null` as `.deleted` and a missing key as `nil`. In an array, a dictionary or a generic type, the key cannot be left out, so encoding `.unmodified` there throws `EncodingError.invalidValue`.
+
 ```swift
 struct UserPatch: Encodable, Sendable {
     var name: PatchableValue<String> = .unmodified

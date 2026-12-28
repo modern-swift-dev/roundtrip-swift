@@ -28,6 +28,8 @@ The builder sends a body with `POST`, `PUT`, `PATCH` and `DELETE`. With `GET`, t
 
 `setBody(_:)` takes `Data` as it is and encodes any other `Encodable` value as JSON. A `Data?` does not compile: unwrap it first. `setBody(formEncoded: [])` sends an empty form.
 
+For a partial update, give the properties of the body the type ``PatchableValue``. An `.unmodified` property is left out of the JSON, and `.deleted` sends `null`. Encoding `.unmodified` where a key can't be left out, as in an array, throws `EncodingError.invalidValue`.
+
 Header names are case-insensitive: setting `accept` replaces the default `Accept: */*`. `.acceptLanguage(Locale)` sends the BCP 47 identifier without its Unicode extension, such as `zh-Hans-HK`.
 
 `build()` returns an optional because URL components may not form a valid URL. Treat a nil result as request encoding failure before starting a transfer.
