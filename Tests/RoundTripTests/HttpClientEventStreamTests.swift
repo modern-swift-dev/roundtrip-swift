@@ -32,5 +32,37 @@
 
             #expect(lastEventIDs.withLock(\.self) == ["1", "2", "3"])
         }
+
+        @Test func `a stream that is cut off between two chunks delivers every event`() async throws {
+            let server = try LoopbackServer.start { _, connection in
+                try connection.writeHead(status: 200, headers: ["Content-Type": "text/event-stream", "Transfer-Encoding": "chunked"])
+                for id in 1 ... 5 {
+                    try connection.write(Data("9\r\ndata: \(id)\n\n\r\n".utf8))
+                }
+                // The connection closes without the empty chunk that ends a response.
+            }
+            defer { server.stop() }
+            let client = HttpClient(configuration: .ephemeral)
+
+            for _ in 0 ..< 50 {
+                var received: [String] = []
+                var failure: any Error?
+                do {
+                    for try await event in try await client.serverSentEvents(request: server.url("/")) {
+                        received.append(event.data)
+                    }
+                } catch {
+                    failure = error
+                }
+
+                #expect(received == ["1", "2", "3", "4", "5"])
+                #if os(Linux)
+                    #expect(failure != nil)
+                #else
+                    // `URLSession` does not report the cut, as the documentation of `ServerSentEvents` says.
+                    #expect(failure == nil)
+                #endif
+            }
+        }
     }
 #endif

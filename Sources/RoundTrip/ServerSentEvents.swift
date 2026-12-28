@@ -41,6 +41,10 @@ public struct ServerSentEvent: Sendable, Hashable {
 /// Cancelling the iterating task closes the connection. Otherwise the connection stays open
 /// until the sequence and its iterators are released.
 ///
+/// On Apple platforms, iteration also ends without an error when an HTTP/1.1 connection closes between
+/// two chunks of an unfinished response, because `URLSession` does not report it. On Linux, iteration
+/// throws. To detect a stream that was cut off, let the server send an event that marks the end.
+///
 /// On Apple platforms the server has to wait for a slow reader. On Linux the stream fails with
 /// `URLError.dataLengthExceedsMaximum` when more than 16 MiB wait, after delivering what arrived.
 public struct ServerSentEvents: AsyncSequence {

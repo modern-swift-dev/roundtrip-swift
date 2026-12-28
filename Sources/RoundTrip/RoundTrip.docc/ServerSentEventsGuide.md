@@ -24,6 +24,28 @@ On Apple platforms the call returns when the first byte of the body arrives, not
 
 By default, a stream that receives no data for 60 seconds fails with `URLError.timedOut`. Set `timeoutInterval` on the `URLRequest` to change that, or let the server send a comment line regularly. The request never uses the local cache, so every stream reaches the server.
 
+## Streams that are cut off
+
+On Apple platforms, a stream that is cut off can look complete. When a server or a proxy closes an HTTP/1.1 connection between two chunks, `URLSession` reports no error, so iteration delivers every event and then ends normally. On Linux, iteration throws.
+
+Let the server send an event that marks the end of the stream, and treat a stream that ends without it as cut off:
+
+```swift
+var isComplete = false
+for try await event in events {
+    if event.event == "done" {
+        isComplete = true
+        break
+    }
+    print(event.data)
+}
+if !isComplete {
+    // Resume with the last ID.
+}
+```
+
+When the connection fails in another way, such as a reset, iteration throws on every platform. `URLSession` can then drop data that arrived right before the failure, so resume with the ID of the last event you received.
+
 ## Lifetime
 
 A stream goes on when you release its ``HttpClient``. It ends when you cancel the iterating task or release the stream. The streams of a `RestClient` or `NetworkService` end with their client on Apple platforms, so keep that client for as long as you read.
