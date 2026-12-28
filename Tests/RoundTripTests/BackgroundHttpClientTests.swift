@@ -33,6 +33,7 @@
                 requestCachePolicy: .reloadIgnoringLocalCacheData,
                 urlCache: URLCache(memoryCapacity: 0, diskCapacity: 0)
             )
+            defer { client.session.invalidateAndCancel() }
 
             client.completionHandler = {}
 
@@ -42,6 +43,7 @@
 
         @Test func `upload missing file throws before starting transfer`() {
             let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.missing.\(UUID().uuidString)")
+            defer { client.session.invalidateAndCancel() }
             let missingFile = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension("txt")
@@ -56,19 +58,21 @@
 
         @Test func `releasing background client does not leave delegate cycle`() {
             var client: BackgroundHttpClient? = BackgroundHttpClient(name: "BackgroundHttpClientTests.release.\(UUID())")
+            let session = client?.session
+            defer { session?.invalidateAndCancel() }
             let isReleased = { [weak client] in client == nil }
             client = nil
             #expect(isReleased())
         }
 
         @Test func `independent delegate preserves completed download`() throws {
+            let name = "BackgroundHttpClientTests.persistence.\(UUID())"
             let completed = Mutex<BackgroundHttpClient.BackgroundTask?>(nil)
-            let delegate = BackgroundSessionDelegate { event in
+            let delegate = BackgroundSessionDelegate(name: name) { event in
                 if case let .downloaded(task) = event {
                     completed.withLock { $0 = task }
                 }
             }
-            let name = "BackgroundHttpClientTests.persistence.\(UUID())"
             let session = URLSession(configuration: .background(withIdentifier: name))
             defer { session.invalidateAndCancel() }
             let task = session.downloadTask(with: try requestURL())
@@ -88,9 +92,9 @@
         }
 
         @Test func `completion reports failures and uploads`() throws {
-            let events = Mutex<[BackgroundSessionDelegate.Event]>([])
-            let delegate = BackgroundSessionDelegate { event in events.withLock { $0.append(event) } }
             let name = "BackgroundHttpClientTests.completion.\(UUID())"
+            let events = Mutex<[BackgroundSessionDelegate.Event]>([])
+            let delegate = BackgroundSessionDelegate(name: name) { event in events.withLock { $0.append(event) } }
             let session = URLSession(configuration: .background(withIdentifier: name))
             defer { session.invalidateAndCancel() }
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("background-upload-\(UUID()).txt")
@@ -131,16 +135,14 @@
         }
 
         @Test(.timeLimit(.minutes(1))) func `completes background events once on main actor`() async {
-            let delegate = BackgroundSessionDelegate { _ in }
+            let delegate = BackgroundSessionDelegate(name: "BackgroundHttpClientTests") { _ in }
             let (events, continuation) = AsyncStream<Void>.makeStream()
             defer { continuation.finish() }
             let invocationCount = Mutex(0)
-            delegate.completionHandlerState.withLock { handler in
-                handler = {
-                    MainActor.assertIsolated()
-                    invocationCount.withLock { $0 += 1 }
-                    continuation.yield(())
-                }
+            delegate.completionHandler = {
+                MainActor.assertIsolated()
+                invocationCount.withLock { $0 += 1 }
+                continuation.yield(())
             }
 
             await Task.detached {
@@ -150,11 +152,12 @@
             var iterator = events.makeAsyncIterator()
             _ = await iterator.next()
             #expect(invocationCount.withLock { $0 } == 1)
-            #expect(delegate.completionHandlerState.withLock { $0 == nil })
+            #expect(delegate.completionHandler == nil)
         }
 
         @Test func `delegate queue has utility priority`() {
             let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.queue.\(UUID())")
+            defer { client.session.invalidateAndCancel() }
             #expect(client.session.delegateQueue.underlyingQueue?.qos == .utility)
         }
 
@@ -230,12 +233,47 @@
             let task = session.downloadTask(with: try #require(URL(string: "example.com/file")))
             try #require(task.currentRequest == nil)
 
-            BackgroundSessionDelegate { _ in }.urlSession(session, task: task, didCompleteWithError: URLError(.unsupportedURL))
+            BackgroundSessionDelegate(name: name) { _ in }.urlSession(session, task: task, didCompleteWithError: URLError(.unsupportedURL))
 
             let store = try OSLogStore(scope: .currentProcessIdentifier)
             let entries = try store
                 .getEntries(at: store.position(date: start), matching: NSPredicate(format: "subsystem == %@ AND composedMessage CONTAINS %@", "RoundTrip", name))
             #expect(entries.contains { $0.composedMessage.contains("NSURLErrorDomain -1002") })
+        }
+
+        @Test(.timeLimit(.minutes(1))) func `completion handler that is set late is called at once`() async {
+            let delegate = BackgroundSessionDelegate(name: "BackgroundHttpClientTests") { _ in }
+            delegate.completeBackgroundEvents()
+
+            let (calls, continuation) = AsyncStream<Void>.makeStream()
+            delegate.completionHandler = {
+                MainActor.assertIsolated()
+                continuation.yield()
+            }
+
+            var iterator = calls.makeAsyncIterator()
+            #expect(await iterator.next() != nil)
+            #expect(delegate.completionHandler == nil)
+        }
+
+        @Test func `completion handler waits for the end of a new round of events`() async throws {
+            let name = "BackgroundHttpClientTests.round.\(UUID())"
+            let delegate = BackgroundSessionDelegate(name: name) { _ in }
+            let session = URLSession(configuration: .background(withIdentifier: name))
+            defer { session.invalidateAndCancel() }
+            let task = session.downloadTask(with: try requestURL())
+            delegate.completeBackgroundEvents()
+
+            delegate.urlSession(session, task: task, didCompleteWithError: nil)
+            delegate.completionHandler = {}
+            #expect(delegate.completionHandler != nil)
+
+            delegate.completeBackgroundEvents()
+            #expect(delegate.completionHandler == nil)
+
+            // The handler of the round was called, so the next one waits for another round.
+            delegate.completionHandler = {}
+            #expect(delegate.completionHandler != nil)
         }
 
         private func expectInvalidURL(sourceLocation: SourceLocation = #_sourceLocation, _ transfer: () throws -> URLSessionTask) {

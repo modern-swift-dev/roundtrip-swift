@@ -28,12 +28,49 @@ let cancellable = try HttpClient().download(request: request, destination: desti
 
 A file that is already at the destination makes the download fail, and is not changed. `URLSession.downloadTaskPublisher(for:destination:progress:pendingUnitCount:)` does not check the status, and saves the body of an error response too.
 
-Use ``BackgroundHttpClient`` when an Apple app needs system-managed background transfers. Set its `completionHandler` from the application's background-session event callback, and observe `finishedTask`, `finishedUpload` and `failedTask` on the main actor.
+Use ``BackgroundHttpClient`` when an Apple app needs system-managed background transfers. Observe `finishedTask`, `finishedUpload` and `failedTask` on the main actor.
 
 `download` and `upload` throw `ApiError.invalidURL` unless the URL has an `http` or `https` scheme and a host. `upload` also throws `ApiError.fileNotFound` unless the file is readable and regular. A client starts transfers without an earliest date, but the system may hold back a discretionary transfer; pass `isDiscretionary: false` for transfers that should not wait.
 
 A transfer succeeds with a status from 200 to 299. Any other status, a transport error or a cancellation sets `failedTask` instead, with the reason as an ``ApiError``. The body of a failed download is discarded.
 
-Releasing a background client lets its existing transfers and delegate callbacks finish. The session then invalidates and releases its resources. Keep the client alive while observing `finishedTask`; its `completionHandler` remains available to the session until background events finish, even after the client is released. The handler is cleared and called once on the main actor; install a new handler for each background-session event callback. Completed downloads are still moved into the download cache.
+## Lifetime of a background client
 
-Cancel a transfer explicitly by calling `cancel()` on the `URLSessionDownloadTask` or `URLSessionUploadTask` returned by the client. Releasing the client does not cancel those tasks. Retain and reuse a client for a given background-session identifier while its transfers are active; do not create a replacement session with that identifier while the previous session is finishing.
+Clients with the same name share one background session, which stays for the life of the process. You can release a client and create another with the same name at any time:
+
+- Releasing a client does not cancel its transfers. Completed downloads are still moved into the download cache.
+- Each live client receives the events of every transfer with its name, whichever client started it. Two live clients with the same name both receive all of them.
+- An event that arrives while no client has the name goes to the next client that is created with it. Subscribe to the client right after you create it.
+- The first client with a name configures the session. The other parameters of later clients with that name have no effect until the app is launched again.
+
+Cancel a transfer explicitly by calling `cancel()` on the `URLSessionDownloadTask` or `URLSessionUploadTask` returned by the client.
+
+## Finish background events
+
+The system can launch or resume the app to report the events of a session, and waits for the app to say that it has handled them. Set `completionHandler` in the application delegate, on a client with the name and parameters that the app always uses:
+
+```swift
+import RoundTrip
+import UIKit
+
+@MainActor enum Transfers {
+    static let name = "background-transfers"
+    static let client = BackgroundHttpClient(name: name)
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String
+    ) async {
+        guard identifier == Transfers.name else {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            Transfers.client.completionHandler = { continuation.resume() }
+        }
+    }
+}
+```
+
+The handler is called once on the main actor and then cleared, when the system has reported all events. A handler that is set after that is called at once. Clients with the same name share the handler, and it stays set when they are released. Set a new handler for each callback.

@@ -5,98 +5,74 @@
     import Testing
 
     @MainActor @Suite(.serialized) struct BackgroundHttpClientLifetimeTests {
-        #if targetEnvironment(simulator)
-            private static let isSimulator = true
-        #else
-            private static let isSimulator = false
-        #endif
-
         @Test(.timeLimit(.minutes(1)), arguments: [false, true])
         func `releasing client lets transfer finish unless explicitly cancelled`(cancel: Bool) async throws {
-            let (events, continuation) = AsyncStream<LifetimeEvent>.makeStream()
-            LifetimeURLProtocol.events.withLock { $0 = continuation }
+            let (starts, continuation) = AsyncStream<StartedConnection>.makeStream()
+            LifetimeURLProtocol.starts.withLock { $0 = continuation }
             defer {
-                LifetimeURLProtocol.events.withLock { $0 = nil }
+                LifetimeURLProtocol.starts.withLock { $0 = nil }
                 continuation.finish()
             }
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [LifetimeURLProtocol.self]
-            var client: BackgroundHttpClient? = BackgroundHttpClient(configuration: configuration)
+            let session = makeSession()
+            defer { session.urlSession.invalidateAndCancel() }
+            var client: BackgroundHttpClient? = BackgroundHttpClient(session: session)
             let isReleased = { [weak client] in client == nil }
-            let session = try #require(client?.session)
-            defer { session.invalidateAndCancel() }
-            client?.completionHandler = { [probe = DelegateReleaseProbe(continuation: continuation)] in
-                withExtendedLifetime(probe) {}
-            }
             let url = try #require(URL(string: "https://example.com/background-lifetime"))
             let task = try #require(try client?.download(urlRequest: url))
-            var iterator = events.makeAsyncIterator()
-            guard case let .started(connection) = await iterator.next() else {
-                Issue.record("Transfer did not start")
-                return
-            }
+            var iterator = starts.makeAsyncIterator()
+            let connection = try #require(await iterator.next())
 
             client = nil
             #expect(isReleased())
             #expect(task.state == .running)
 
+            let nextClient = BackgroundHttpClient(session: session)
+            let events = EventRecorder(nextClient)
             if cancel {
                 task.cancel()
+                guard case .cancelled = try await events.nextError() else {
+                    Issue.record("Expected a cancellation")
+                    return
+                }
             } else {
-                connection.complete()
+                connection.urlProtocol.complete()
+                #expect(try await events.nextDownload() == "download")
             }
-            let timeout = Task {
-                try await Task.sleep(for: .seconds(10))
-                continuation.yield(.timedOut)
+        }
+
+        @Test func `event that arrives without a client goes to the next one`() async throws {
+            let session = makeSession()
+            defer { session.urlSession.invalidateAndCancel() }
+            var released: BackgroundHttpClient? = BackgroundHttpClient(session: session)
+            _ = released
+            released = nil
+            let url = try #require(URL(string: "https://example.com/background-lifetime"))
+            for error in [ApiError.networkUnreachable, .cancelled] {
+                session.clients.deliver(.failed(.init(sessionId: "session", requestURL: url, error: error)))
             }
-            defer { timeout.cancel() }
-            var isDelegateReleased = false
-            while let event = await iterator.next() {
-                if case .delegateReleased = event {
-                    isDelegateReleased = true
-                    break
-                }
-                if case .timedOut = event {
-                    break
-                }
-            }
-            guard isDelegateReleased else {
-                // The delegate runs on a background-QoS queue, which an overloaded iOS simulator
-                // on CI can starve: https://github.com/modern-swift-dev/roundtrip-swift/issues/4
-                withKnownIssue("Background-QoS delegate starved on the simulator", isIntermittent: true) {
-                    Issue.record("The transfer did not finish within 10 seconds")
-                } when: {
-                    Self.isSimulator
-                }
+
+            let client = BackgroundHttpClient(session: session)
+            let events = EventRecorder(client)
+
+            guard case .networkUnreachable = try await events.nextError(), case .cancelled = try await events.nextError() else {
+                Issue.record("Expected the events in order")
                 return
             }
-            #expect(task.state == .completed)
-            if cancel {
-                #expect((task.error as? URLError)?.code == .cancelled)
-            } else {
-                #expect(task.error == nil)
-            }
+        }
+
+        private func makeSession() -> BackgroundSession {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [LifetimeURLProtocol.self]
+            return BackgroundSession(name: "BackgroundHttpClientLifetimeTests", configuration: configuration)
         }
     }
 
-    private enum LifetimeEvent: Sendable {
-        case started(LifetimeURLProtocol)
-        case delegateReleased
-        case timedOut
-    }
-
-    private final class DelegateReleaseProbe: Sendable {
-        let continuation: AsyncStream<LifetimeEvent>.Continuation
-
-        init(continuation: AsyncStream<LifetimeEvent>.Continuation) {
-            self.continuation = continuation
-        }
-
-        deinit { continuation.yield(.delegateReleased) }
+    private struct StartedConnection: Sendable {
+        let urlProtocol: LifetimeURLProtocol
     }
 
     private final class LifetimeURLProtocol: URLProtocol, @unchecked Sendable {
-        static let events = Mutex<AsyncStream<LifetimeEvent>.Continuation?>(nil)
+        static let starts = Mutex<AsyncStream<StartedConnection>.Continuation?>(nil)
 
         override static func canInit(with request: URLRequest) -> Bool {
             true
@@ -107,7 +83,7 @@
         }
 
         override func startLoading() {
-            Self.events.withLock { $0 }?.yield(.started(self))
+            Self.starts.withLock { $0 }?.yield(StartedConnection(urlProtocol: self))
         }
 
         override func stopLoading() {}
