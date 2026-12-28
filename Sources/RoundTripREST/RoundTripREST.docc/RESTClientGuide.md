@@ -64,12 +64,17 @@ If an API redirects to another server that needs a credential, call that server 
 
 Use ``RestClient/webSocket(request:)`` in new code. The WebSockets article covers it.
 
-The Combine client is deprecated. On the main actor, create a socket with `webSocketClient(request:keepAlive:)` and keep its subscriptions alive. The socket exposes its current `state`, the `$state` publisher, and the `event` publisher for incoming messages and connection events.
+The Combine client is deprecated. On the main actor, create a socket with `webSocketClient(request:keepAlive:)` and keep its subscriptions alive. This factory ignores the client's base URL, default headers and access-token refresh, so the request must hold the full `ws` or `wss` URL and every header. The socket exposes its current `state`, the `$state` publisher, and the `event` publisher for incoming messages and connection events.
 
 ```swift
 let events = socket.event.sink { event in
-    if case let .textMessageReceived(text) = event {
-        print(text)
+    switch event {
+        case .connected:
+            socket.send(text: "hello")
+        case let .textMessageReceived(text):
+            print(text)
+        default:
+            break
     }
 }
 let states = socket.$state.sink { state in
@@ -77,6 +82,8 @@ let states = socket.$state.sink { state in
 }
 socket.connect()
 ```
+
+Send after `connected`. A message sent while the client is not connected publishes `messageFailed`.
 
 ## Uploads
 

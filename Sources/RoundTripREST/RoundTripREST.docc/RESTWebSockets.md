@@ -44,4 +44,4 @@ On Apple platforms, releasing the ``RestClient`` or its ``NetworkService`` ends 
 
 ## Combine
 
-``RestClient/webSocketClient(request:keepAlive:)`` and the main-actor ``WSSClient`` it creates are deprecated. Use ``RestClient/webSocket(request:)`` in new code. `WebSocketConnection` has no keep-alive timer, so call its `ping(timeout:)` from your own task when the server expects pings. The REST client article covers the deprecated client.
+``RestClient/webSocketClient(request:keepAlive:)`` and the main-actor ``WSSClient`` it creates are deprecated. Unlike ``RestClient/webSocket(request:)``, this factory ignores the client's base URL, default headers and access-token refresh. Use ``RestClient/webSocket(request:)`` in new code. `WebSocketConnection` has no keep-alive timer, so call its `ping(timeout:)` from your own task when the server expects pings. The REST client article covers the deprecated client.

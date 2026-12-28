@@ -90,13 +90,19 @@ import Combine
 let request = URLRequestBuilder(string: "wss://example.com/socket")!
 let socket = try HttpClient().webSocketClient(request: request)
 let events = socket.event.sink { event in
-    if case let .textMessageReceived(text) = event {
-        print(text)
+    switch event {
+        case .connected:
+            socket.send(text: "hello")
+        case let .textMessageReceived(text):
+            print(text)
+        default:
+            break
     }
 }
 
 socket.connect()
-socket.send(text: "hello")
 ```
+
+Send after `connected`. A message sent while the client is not connected publishes `messageFailed`. A connection that ends with a close frame publishes `disconnected`, and one that is lost without it publishes `failure`. After `disconnect()`, the client never publishes `connected`.
 
 Keep the Combine cancellable for as long as you need events. Call `disconnect()` when the connection is no longer needed. Configure `WSSClient.KeepAliveConfig` when the server expects pings.

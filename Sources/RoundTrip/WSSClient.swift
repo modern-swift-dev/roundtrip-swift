@@ -107,6 +107,9 @@
         /// The Keep Alive Cancellable
         private var keepAliveCancellable: AnyCancellable?
 
+        /// Whether `disconnect()` was called
+        private var isDisconnected = false
+
         /// The Listen Cancellable
         private var listenTask: Task<Void, Never>?
 
@@ -181,6 +184,7 @@
             } else {
                 task.cancel()
             }
+            isDisconnected = true
             stopKeepAlive()
             stopListening()
         }
@@ -218,7 +222,11 @@
         /// Records a connection that failed. `URLSession` calls `didCloseWith` only for a connection
         /// that ends with a close frame, so a lost connection ends here.
         private func connectionFailed(_ error: any Error) {
-            state = .disconnected(task.closeCode == .invalid ? .abnormalClosure : task.closeCode)
+            // Receiving also fails after a close frame, which `didCloseWith` reports.
+            guard task.closeCode == .invalid else {
+                return
+            }
+            state = .disconnected(.abnormalClosure)
             stopKeepAlive()
             event.send(.failure(error))
         }
@@ -257,33 +265,25 @@
         }
 
         /// Send string data on the websocket
+        ///
+        /// Send after `connected`: a message sent while the client is not connected publishes `messageFailed`.
         /// - parameter uuid: The UUID for this message. More for debugging than actual function
         /// - parameter text: The text to send
         func send(uuid: UUID = .init(), text: String) {
-            guard state.isConnected else {
-                return
-            }
-
-            task.send(.string(text), completionHandler: { [weak self] error in
-                Task { @MainActor [weak self] in
-                    if let error {
-                        self?.event.send(.messageFailed(uuid, error))
-                    } else {
-                        self?.event.send(.messageSent(uuid))
-                    }
-                }
-            })
+            send(uuid: uuid, message: .string(text))
         }
 
         /// Send binary data on the websocket
+        ///
+        /// Send after `connected`: a message sent while the client is not connected publishes `messageFailed`.
         /// - parameter uuid: The UUID for this message. More for debugging than actual function
         /// - parameter binary: The binary data to send
         func send(uuid: UUID = .init(), binary: Data) {
-            guard state.isConnected else {
-                return
-            }
+            send(uuid: uuid, message: .data(binary))
+        }
 
-            task.send(.data(binary), completionHandler: { [weak self] error in
+        private func send(uuid: UUID, message: URLSessionWebSocketTask.Message) {
+            let completion: @Sendable (any Error?) -> Void = { [weak self] error in
                 Task { @MainActor [weak self] in
                     if let error {
                         self?.event.send(.messageFailed(uuid, error))
@@ -291,7 +291,12 @@
                         self?.event.send(.messageSent(uuid))
                     }
                 }
-            })
+            }
+            guard state.isConnected else {
+                completion(POSIXError(.ENOTCONN))
+                return
+            }
+            task.send(message, completionHandler: completion)
         }
     }
 
@@ -302,15 +307,16 @@
         /// `URLSessionWebSocketDelegate` requirement, called when the handshake succeeds.
         ///
         /// On the main actor, sets ``state`` to connected, publishes `connected` and starts the keep-alive
-        /// timer. Nothing happens when the task has already completed.
+        /// timer. Nothing happens after `disconnect()`, or when the connection has already failed.
         public nonisolated func urlSession(
             _: URLSession,
             webSocketTask _: URLSessionWebSocketTask,
             didOpenWithProtocol _: String?
         ) {
             Task { @MainActor [weak self] in
-                // The connection can fail before this runs on the main actor.
-                guard let self, task.state != .completed else {
+                // The client can disconnect, or the connection fail, before this runs on the main actor.
+                // A connection that already ended with a close frame still publishes both events.
+                guard let self, !isDisconnected, task.state != .completed || task.closeCode != .invalid else {
                     return
                 }
                 state = .connected

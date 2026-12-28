@@ -56,6 +56,9 @@ public protocol RestClientProtocol: Sendable {
 
     #if canImport(Combine)
         /// Create a web-socket
+        ///
+        /// The request must hold the full URL and every header: the client's base URL, default headers
+        /// and access-token refresh do not apply. The recommended ``webSocket(request:)`` applies them.
         @available(*, deprecated, message: "Use webSocket(request:), which returns a WebSocketConnection.")
         @MainActor func webSocketClient(
             request: any URLRequestConvertible,
