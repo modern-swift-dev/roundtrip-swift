@@ -27,8 +27,8 @@ Once open, the connection behaves as RoundTrip's WebSockets article describes:
 
 - Every message the server sends before its close frame arrives, then iteration ends.
 - After iteration ends, `closeCode` and `closeReason` hold the close frame's code and reason.
-- `close(code:reason:)` sends the code and reason you pass, best effort: `URLSessionWebSocketTask` sometimes ends the connection without the close frame, so servers should not depend on it. Pass no reason, or one of 2 to 123 bytes.
-- Cancelling the iterating task closes the connection with `goingAway`.
+- `close(code:reason:)` sends the code and reason you pass, best effort: `URLSessionWebSocketTask` sometimes ends the connection without the close frame, so servers should not depend on it. Pass no reason, or one of 2 to 123 bytes. The reserved codes `1005`, `1006` and `1015` can't be sent: the close frame then has no code.
+- Cancelling the iterating task closes the connection with `goingAway`. So does cancelling a task that waits in `send`, which then throws `URLError.cancelled`.
 - The client answers server pings by itself while a task iterates the connection, and never pings on its own. Keep a task iterating, even when you only send.
 - The session's `timeoutIntervalForRequest` applies to the handshake only, so an open connection never times out from inactivity.
 - Incoming messages over 1 MiB make iteration throw `POSIXError(.EMSGSIZE)` and close the connection with `messageTooBig`.

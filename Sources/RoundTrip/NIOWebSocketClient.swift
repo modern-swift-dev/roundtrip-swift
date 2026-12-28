@@ -41,9 +41,13 @@
             inbox.state.withLock { $0.closeReason }
         }
 
-        func send(_ message: WebSocketConnection.Message) async throws {
+        /// Sends a message.
+        /// - parameter completion: Called with `nil` when the message is written, or with an error
+        ///   when the connection is closed.
+        func send(_ message: WebSocketConnection.Message, completion: @escaping @Sendable (any Error?) -> Void) {
             guard inbox.isOpen else {
-                throw POSIXError(.ENOTCONN)
+                completion(POSIXError(.ENOTCONN))
+                return
             }
 
             let frame = switch message {
@@ -52,10 +56,11 @@
                 case let .data(data):
                     WebSocketFrame(fin: true, opcode: .binary, maskKey: .random(), data: ByteBuffer(bytes: data))
             }
-            do {
-                try await channel.writeAndFlush(frame)
-            } catch {
-                throw POSIXError(.ENOTCONN)
+            channel.writeAndFlush(frame).whenComplete { result in
+                switch result {
+                    case .success: completion(nil)
+                    case .failure: completion(POSIXError(.ENOTCONN))
+                }
             }
         }
 
@@ -79,7 +84,7 @@
             channel.writeAndFlush(WebSocketFrame(fin: true, opcode: .ping, maskKey: .random(), data: ByteBuffer(integer: id)), promise: nil)
         }
 
-        /// Sends a close frame, ends iteration, and closes the connection once the server answers.
+        /// Sends a close frame, which has no code for `noStatusReceived`, ends iteration, and closes the connection once the server answers.
         func close(code: URLSessionWebSocketTask.CloseCode, reason: Data?) {
             guard let sendsFrame = inbox.closeLocally(code: code, reason: reason) else {
                 return
@@ -92,7 +97,7 @@
             }
 
             var data = ByteBuffer()
-            if code != .invalid {
+            if code != .noStatusReceived {
                 data.writeInteger(UInt16(truncatingIfNeeded: code.rawValue))
                 if let reason {
                     data.writeBytes(reason)

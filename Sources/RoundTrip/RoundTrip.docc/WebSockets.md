@@ -22,13 +22,13 @@ try await socket.send(.data(Data([1, 2, 3])))
 
 Sending and receiving are independent, so one task can send while another iterates. Iterate from one task at a time.
 
-The method throws `ApiError.invalidStatusCode`, with an `ApiResponse` holding the response headers, when the server answers the handshake with a status other than `101`. Headers from the request are sent with the handshake.
+The method throws `ApiError.invalidStatusCode`, with an `ApiResponse` holding the response headers, when the server answers the handshake with a status other than `101`. Headers from the request are sent with the handshake. The handshake is always a `GET` without a body, whatever the request sets.
 
 ## Closing
 
 Iteration ends when either side closes the connection with a close frame. Every message the server sends before its close frame arrives before iteration ends, even when the server closes right after sending. Iteration throws when the connection fails without a close frame.
 
-Once iteration ends, ``WebSocketConnection/closeCode`` and ``WebSocketConnection/closeReason`` hold the code and reason of the close frame, so you can tell a normal close from any other.
+Once iteration ends, ``WebSocketConnection/closeCode`` and ``WebSocketConnection/closeReason`` hold the code and reason of the close frame, so you can tell a normal close from any other. After a local close, they hold the code and reason you passed.
 
 ```swift
 for try await message in socket {
@@ -46,7 +46,11 @@ if socket.closeCode != .normalClosure {
 socket.close(code: .unsupportedData, reason: Data("binary frames are not supported".utf8))
 ```
 
+The codes `noStatusReceived` (`1005`), `abnormalClosure` (`1006`) and `tlsHandshakeFailure` (`1015`) can't be sent, because the protocol reserves them for reporting how a connection ended. If you pass one of them, the close frame has no code or reason, and ``WebSocketConnection/closeCode`` is `noStatusReceived`.
+
 Cancelling the iterating task, or releasing the connection, closes it with `goingAway`. The client does not reconnect.
+
+``WebSocketConnection/send(_:)`` waits while the server does not read. Cancelling its task also closes the connection with `goingAway`, because the message may be partly sent, and `send` throws `URLError.cancelled`. To limit how long a message may take, cancel the task that sends it.
 
 The close frame the client sends is best effort. `URLSessionWebSocketTask` sometimes ends the connection without sending it, so the server sees the connection drop without a close code, usually reported as `1006`. How often depends on the system: rarely on a developer Mac, often on some CI machines. Servers should not depend on receiving the client's close code. Pass no reason, or a UTF-8 reason of 2 to 123 bytes: `URLSessionWebSocketTask` sends no close frame for a one-byte reason and a malformed one for a reason over 123 bytes.
 
@@ -68,7 +72,7 @@ On Linux, ``WebSocketConnection`` runs on SwiftNIO instead of `URLSession`, with
 
 - The client always sends its close frame.
 - From the session configuration, the client applies `httpAdditionalHeaders` and `timeoutIntervalForRequest` only. It ignores proxies, cookies and the session delegate, and TLS validates the server against the system's trust store.
-- `URLSessionWebSocketTask.CloseCode` is a closed enumeration on Linux, so ``WebSocketConnection/closeCode`` reports a code it does not name, such as an application code from 4000 to 4999, as `unsupportedData`.
+- `URLSessionWebSocketTask.CloseCode` is a closed enumeration on Linux, so ``WebSocketConnection/closeCode`` reports a code it does not name, such as `1012` to `1014` or an application code from 4000 to 4999, as `unsupportedData`.
 
 ## REST clients
 

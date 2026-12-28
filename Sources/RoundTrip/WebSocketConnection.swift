@@ -12,8 +12,8 @@ import Synchronization
 ///
 /// Iteration ends when the connection closes with a close frame, from either side. Read
 /// ``closeCode`` and ``closeReason`` to learn why. Iteration throws when the connection
-/// fails without a close frame. Cancelling the iterating task closes the connection with
-/// `goingAway`. Iterate from one task at a time.
+/// fails without a close frame. Cancelling the iterating task, or a task that waits in
+/// ``send(_:)``, closes the connection with `goingAway`. Iterate from one task at a time.
 ///
 /// Releasing the socket and its iterators closes the connection with `goingAway`.
 public final class WebSocketConnection: AsyncSequence, Sendable {
@@ -43,7 +43,13 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         }
     #else
         private let task: URLSessionWebSocketTask
-        private let isClosedLocally = Mutex(false)
+        private let localClose = Mutex<LocalClose?>(nil)
+
+        private enum LocalClose {
+            case byClient(code: URLSessionWebSocketTask.CloseCode, reason: Data?)
+            /// The connection ended before the client could close it.
+            case alreadyEnded
+        }
 
         init(task: URLSessionWebSocketTask) {
             self.task = task
@@ -62,8 +68,11 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         #if os(Linux)
             client.closeCode
         #else
-            let code = task.closeCode
-            return code == .invalid ? nil : code
+            if case let .byClient(code, _) = localClose.withLock({ $0 }) {
+                code
+            } else {
+                serverCloseCode
+            }
         #endif
     }
 
@@ -72,24 +81,43 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         #if os(Linux)
             client.closeReason
         #else
-            task.closeReason
+            if case let .byClient(_, reason) = localClose.withLock({ $0 }) {
+                reason
+            } else if unknownServerCloseCode == nil {
+                task.closeReason
+            } else {
+                task.closeReason.flatMap { $0.count > 2 ? Data($0.dropFirst(2)) : nil }
+            }
         #endif
     }
 
     /// Sends a message.
+    ///
+    /// The method waits while the server does not read. Cancelling the calling task ends the wait
+    /// and closes the connection with `goingAway`, because the message may be partly sent.
+    ///
     /// - parameter message: The message
-    /// - throws: The transport error, including when the connection is closed.
+    /// - throws: `URLError.cancelled` when the calling task is cancelled, which closes the connection,
+    ///   or the transport error, including when the connection is closed.
     public func send(_ message: Message) async throws {
-        #if os(Linux)
-            try await client.send(message)
-        #else
-            switch message {
-                case let .text(text):
-                    try await task.send(.string(text))
-                case let .data(data):
-                    try await task.send(.data(data))
+        let sent = OutcomeWait()
+        try await withTaskCancellationHandler {
+            try await sent.wait {
+                #if os(Linux)
+                    client.send(message, completion: sent.finish)
+                #else
+                    switch message {
+                        case let .text(text):
+                            task.send(.string(text), completionHandler: sent.finish)
+                        case let .data(data):
+                            task.send(.data(data), completionHandler: sent.finish)
+                    }
+                #endif
             }
-        #endif
+        } onCancel: {
+            sent.finish(.failure(URLError(.cancelled)))
+            close(code: .goingAway)
+        }
     }
 
     /// Sends a ping and waits for the server's pong.
@@ -111,13 +139,10 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
 
         try await withTaskCancellationHandler {
             try await pong.wait {
-                let completion: @Sendable (any Error?) -> Void = { error in
-                    pong.finish(error.map { .failure($0) } ?? .success(()))
-                }
                 #if os(Linux)
-                    client.ping(completion)
+                    client.ping(pong.finish)
                 #else
-                    task.sendPing(pongReceiveHandler: completion)
+                    task.sendPing(pongReceiveHandler: pong.finish)
                 #endif
             }
         } onCancel: {
@@ -126,13 +151,36 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
     }
 
     /// Closes the connection. Iteration then ends.
+    ///
+    /// The codes `noStatusReceived` (1005), `abnormalClosure` (1006) and `tlsHandshakeFailure` (1015)
+    /// can't be sent: the protocol reserves them for reporting how a connection ended. With one of
+    /// them, the close frame has no code or reason, and ``closeCode`` is `noStatusReceived`.
+    ///
     /// - parameter code: The close code sent to the server
     /// - parameter reason: The close reason sent to the server
     public func close(code: URLSessionWebSocketTask.CloseCode = .normalClosure, reason: Data? = nil) {
+        switch code {
+            case .abnormalClosure,
+                 .invalid,
+                 .noStatusReceived,
+                 .tlsHandshakeFailure:
+                closeConnection(code: .noStatusReceived, reason: nil)
+            default:
+                closeConnection(code: code, reason: reason)
+        }
+    }
+
+    private func closeConnection(code: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         #if os(Linux)
             client.close(code: code, reason: reason)
         #else
-            isClosedLocally.withLock { $0 = true }
+            localClose.withLock { localClose in
+                guard localClose == nil else {
+                    return
+                }
+                let isOpen = task.state == .running && serverCloseCode == nil
+                localClose = isOpen ? .byClient(code: code, reason: reason) : .alreadyEnded
+            }
             task.cancel(with: code, reason: reason)
         #endif
     }
@@ -176,7 +224,7 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
                     message = try await withTaskCancellationHandler {
                         try await task.receive()
                     } onCancel: {
-                        task.cancel(with: .goingAway, reason: nil)
+                        close(code: .goingAway)
                     }
                 } catch {
                     if Task.isCancelled {
@@ -185,6 +233,8 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
                     if isClosed {
                         return nil
                     }
+                    // The connection is lost, but its task can still be running for a moment.
+                    localClose.withLock { $0 = $0 ?? .alreadyEnded }
                     throw error
                 }
 
@@ -201,7 +251,22 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         }
 
         private var isClosed: Bool {
-            closeCode != nil || isClosedLocally.withLock { $0 }
+            localClose.withLock { $0 != nil } || serverCloseCode != nil
+        }
+
+        /// The code of the server's close frame.
+        private var serverCloseCode: URLSessionWebSocketTask.CloseCode? {
+            let code = task.closeCode
+            return code == .invalid ? nil : unknownServerCloseCode ?? code
+        }
+
+        /// The code of a close frame that `URLSession` does not know, such as 1013. It reports 1005
+        /// and leaves the code in the first two bytes of the reason, which a frame without a code can't have.
+        private var unknownServerCloseCode: URLSessionWebSocketTask.CloseCode? {
+            guard task.closeCode == .noStatusReceived, let bytes = task.closeReason?.prefix(2), bytes.count == 2 else {
+                return nil
+            }
+            return URLSessionWebSocketTask.CloseCode(rawValue: bytes.reduce(0) { $0 << 8 | Int($1) })
         }
     #endif
 }
@@ -237,6 +302,11 @@ private final class OutcomeWait: Sendable {
         }
     }
 
+    /// Ends the wait with an error, or with success when there is none.
+    func finish(_ error: any Error?) {
+        finish(error.map { .failure($0) } ?? .success(()))
+    }
+
     /// Ends the wait, unless it already ended.
     func finish(_ result: Result<Void, any Error>) {
         let continuation = state.withLock { state -> CheckedContinuation<Void, any Error>? in
@@ -262,7 +332,8 @@ public extension HttpClient {
     /// The method returns once the server accepts the WebSocket handshake. Use the result to
     /// send messages, and iterate it to receive them.
     ///
-    /// - parameter request: The request, with a `ws` or `wss` URL
+    /// - parameter request: The request, with a `ws` or `wss` URL. The handshake is always a `GET`
+    ///   without a body.
     /// - returns: The open connection
     /// - throws: `ApiError.invalidStatusCode` with the response headers when the server answers
     ///   the handshake with a status other than `101`, `URLError.cancelled` when the calling task
@@ -277,15 +348,23 @@ package extension WebSocketConnection {
 
     /// Opens a connection on a session and waits for the server to accept the handshake.
     ///
+    /// The handshake is a `GET` without a body, as the protocol requires, whatever the request sets.
+    ///
     /// - parameter request: The request
     /// - parameter owner: The owner of the session that runs the WebSocket task
     /// - throws: `ApiError.invalidStatusCode` with the response headers for a status other than
     ///   `101`, `URLError.cancelled` when the calling task is cancelled, or the transfer error.
     static func open(_ request: URLRequest, on owner: SessionOwner) async throws -> WebSocketConnection {
+        var request = request
+        request.httpMethod = "GET"
+        request.httpBody = nil
+        request.httpBodyStream = nil
+        request.setValue(nil, forHTTPHeaderField: "Content-Length")
+        request.setValue(nil, forHTTPHeaderField: "Transfer-Encoding")
         #if os(Linux)
-            try await WebSocketConnection(client: NIOWebSocketClient.connect(request, configuration: owner.withSession(\.configuration)))
+            return try await WebSocketConnection(client: NIOWebSocketClient.connect(request, configuration: owner.withSession(\.configuration)))
         #else
-            try await openTask(request, on: owner)
+            return try await openTask(request, on: owner)
         #endif
     }
 }

@@ -225,6 +225,158 @@
             #expect(socket.closeReason == Data("invalid message".utf8))
         }
 
+        /// Service restart, try again later and bad gateway, which `URLSession` does not know.
+        @Test(arguments: [1012, 1013, 1014] as [UInt16], ["", "later"])
+        func `server close exposes newer codes and reason`(code: UInt16, reason: String) async throws {
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                try connection.writeClose(code: code, reason: reason)
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+
+            for try await _ in socket {}
+
+            #if os(Linux)
+                #expect(socket.closeCode == .unsupportedData)
+            #else
+                #expect(socket.closeCode?.rawValue == Int(code))
+            #endif
+            #expect(socket.closeReason == (reason.isEmpty ? nil : Data(reason.utf8)))
+        }
+
+        @Test func `client close exposes code and reason when iteration ends`() async throws {
+            let server = try await WebSocketTestServer.start()
+            defer { server.stop() }
+
+            for _ in 0 ..< 20 {
+                let socket = try await HttpClient().webSocket(request: server.url)
+
+                socket.close(code: .policyViolation, reason: Data("rejected".utf8))
+                for try await _ in socket {}
+
+                #expect(socket.closeCode == .policyViolation)
+                #expect(socket.closeReason == Data("rejected".utf8))
+            }
+        }
+
+        @Test func `client close keeps server code`() async throws {
+            let server = try await WebSocketTestServer.start()
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url)
+            try await socket.send(.text(WebSocketTestServer.closeCommand(code: .internalServerError, reason: "failed")))
+            for try await _ in socket {}
+
+            socket.close()
+
+            #expect(socket.closeCode == .internalServerError)
+            #expect(socket.closeReason == Data("failed".utf8))
+        }
+
+        @Test func `client close after lost connection exposes no code`() async throws {
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                _ = try connection.readFrame()
+            }
+            defer { server.stop() }
+
+            for _ in 0 ..< 20 {
+                let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+                try await socket.send(.text("drop"))
+                await #expect(throws: (any Error).self) {
+                    for try await _ in socket {}
+                }
+
+                socket.close()
+
+                #expect(socket.closeCode == nil)
+            }
+        }
+
+        @Test(arguments: [URLSessionWebSocketTask.CloseCode.noStatusReceived, .abnormalClosure, .tlsHandshakeFailure])
+        func `reserved close code is not sent`(code: URLSessionWebSocketTask.CloseCode) async throws {
+            let server = try await WebSocketTestServer.start()
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url)
+
+            socket.close(code: code, reason: Data("reason".utf8))
+
+            // A missing frame is the known issue that `expectClose` describes.
+            if let close = await server.nextClose() {
+                #expect(close.code == nil)
+                #expect(close.reason == nil)
+            }
+            #expect(socket.closeCode == .noStatusReceived)
+            #expect(socket.closeReason == nil)
+        }
+
+        @Test func `cancelling blocked send closes connection`() async throws {
+            let resumesReading = DispatchSemaphore(value: 0)
+            let (ends, endsContinuation) = AsyncStream<Void>.makeStream()
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                resumesReading.wait()
+                while let frame = try? connection.readFrame(), frame.opcode != .close {}
+                endsContinuation.yield()
+            }
+            defer {
+                resumesReading.signal()
+                server.stop()
+            }
+            let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+            let sent = Mutex(0)
+            let sending = Task {
+                while true {
+                    try await socket.send(.data(Data(count: 1 << 20)))
+                    sent.withLock { $0 += 1 }
+                }
+            }
+            // Wait until sending makes no more progress.
+            var previous = -1
+            while previous != sent.withLock({ $0 }) {
+                previous = sent.withLock { $0 }
+                try await Task.sleep(for: .milliseconds(300))
+            }
+
+            sending.cancel()
+
+            await #expect {
+                try await sending.value
+            } throws: { error in
+                (error as? URLError)?.code == .cancelled
+            }
+            for try await _ in socket {}
+            #expect(socket.closeCode == .goingAway)
+            resumesReading.signal()
+            for await _ in ends {
+                break
+            }
+        }
+
+        @Test func `handshake is GET without body`() async throws {
+            let (requests, continuation) = AsyncStream<LoopbackRequest>.makeStream()
+            let server = try LoopbackServer.start { request, connection in
+                continuation.yield(request)
+                try connection.acceptWebSocket(request)
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            var request = URLRequest(url: server.url("/", scheme: "ws"))
+            request.httpMethod = "POST"
+            request.httpBody = Data("body".utf8)
+            request.setValue("4", forHTTPHeaderField: "Content-Length")
+
+            let socket = try await HttpClient().webSocket(request: request)
+            defer { socket.close() }
+
+            var iterator = requests.makeAsyncIterator()
+            let received = try #require(await iterator.next())
+            #expect(received.method == "GET")
+            #expect(received.body.isEmpty)
+            #expect(received.header("Content-Length") == nil)
+        }
+
         @Test(arguments: [
             URLSessionWebSocketTask.CloseCode.unsupportedData,
             .invalidFramePayloadData
