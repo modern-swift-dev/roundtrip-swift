@@ -79,7 +79,7 @@
         @MainActor @Published public var failedTask: BackgroundFailure?
 
         /// The dispatch queue for the cancellables
-        private let httpClientQueue = DispatchQueue(label: "background-http-client-dispatch-queue", qos: .background)
+        private let httpClientQueue = DispatchQueue(label: "background-http-client-dispatch-queue", qos: .utility)
 
         /// The operation queue
         private lazy var operationQueue: OperationQueue = {
@@ -172,16 +172,16 @@
         /// - parameter countOfBytesClientExpectsToSend: Byte size to send
         /// - parameter countOfBytesClientExpectsToReceive: Byte size to receive
         /// - returns: The URL Session Download Task
-        /// - throws: An error if the request cannot be built.
+        /// - throws: `ApiError.invalidURL` unless the URL has an `http` or `https` scheme and a host, or an
+        ///   error if the request cannot be built.
         public func download(
             urlRequest: any URLRequestConvertible,
             countOfBytesClientExpectsToSend: Int64 = NSURLSessionTransferSizeUnknown,
             countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown
         ) throws -> URLSessionDownloadTask {
 
-            let request = try urlRequest.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
+            let request = try Self.buildRequest(urlRequest)
             let task = session.downloadTask(with: request)
-            task.earliestBeginDate = Date.monotonic
             task.countOfBytesClientExpectsToSend = countOfBytesClientExpectsToSend
             task.countOfBytesClientExpectsToReceive = countOfBytesClientExpectsToReceive
             task.resume()
@@ -195,25 +195,39 @@
         /// - parameter countOfBytesClientExpectsToSend: Byte size to send when the file size is unavailable
         /// - parameter countOfBytesClientExpectsToReceive: Byte size expected in the response
         /// - returns: The URL Session Upload Task
-        /// - throws: `ApiError.fileNotFound` for an invalid file, or an error if the request cannot be built.
+        /// - throws: `ApiError.fileNotFound` unless the file is readable and regular, `ApiError.invalidURL`
+        ///   unless the URL has an `http` or `https` scheme and a host, or an error if the request cannot
+        ///   be built.
         public func upload(
             request: any URLRequestConvertible,
             file: URL,
             countOfBytesClientExpectsToSend: Int64 = NSURLSessionTransferSizeUnknown,
             countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown
         ) throws -> URLSessionUploadTask {
-            guard file.isFileURL, FileManager.default.fileExists(atPath: file.path) else {
+            // The attributes of a symbolic link describe the link, not the file.
+            let resolvedFile = file.resolvingSymlinksInPath()
+            guard file.isFileURL, RoundTripSupport.isReadableFile(at: file) else {
                 throw ApiError.fileNotFound(file)
             }
 
-            let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-            let size = RoundTripSupport.fileSize(at: file)
-            let task = session.uploadTask(with: request, fromFile: file)
-            task.earliestBeginDate = Date.monotonic
+            let request = try Self.buildRequest(request)
+            let size = RoundTripSupport.fileSize(at: resolvedFile)
+            let task = session.uploadTask(with: request, fromFile: resolvedFile)
             task.countOfBytesClientExpectsToSend = size ?? countOfBytesClientExpectsToSend
             task.countOfBytesClientExpectsToReceive = countOfBytesClientExpectsToReceive
             task.resume()
             return task
+        }
+
+        /// Builds a request a background session can send. The session reports no usable error for others.
+        private static func buildRequest(_ convertible: any URLRequestConvertible) throws -> URLRequest {
+            let request = try convertible.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
+            guard let url = request.url,
+                  ["http", "https"].contains(url.scheme?.lowercased()),
+                  url.host()?.isEmpty == false else {
+                throw ApiError.invalidURL
+            }
+            return request
         }
     }
 
@@ -299,6 +313,10 @@
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
             guard let identifier = session.configuration.identifier, let currentURL = task.currentRequest?.url else {
+                RoundTripSupport.log(
+                    error ?? URLError(.unknown),
+                    message: "Transfer \(task.taskIdentifier) of \(session.configuration.identifier ?? "a session without a name") ended without a request"
+                )
                 return
             }
             if let failure = Self.failure(error: error, response: task.response) {

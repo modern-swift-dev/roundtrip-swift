@@ -30,6 +30,8 @@ A file that is already at the destination makes the download fail, and is not ch
 
 Use ``BackgroundHttpClient`` when an Apple app needs system-managed background transfers. Set its `completionHandler` from the application's background-session event callback, and observe `finishedTask`, `finishedUpload` and `failedTask` on the main actor.
 
+`download` and `upload` throw `ApiError.invalidURL` unless the URL has an `http` or `https` scheme and a host. `upload` also throws `ApiError.fileNotFound` unless the file is readable and regular. A client starts transfers without an earliest date, but the system may hold back a discretionary transfer; pass `isDiscretionary: false` for transfers that should not wait.
+
 A transfer succeeds with a status from 200 to 299. Any other status, a transport error or a cancellation sets `failedTask` instead, with the reason as an ``ApiError``. The body of a failed download is discarded.
 
 Releasing a background client lets its existing transfers and delegate callbacks finish. The session then invalidates and releases its resources. Keep the client alive while observing `finishedTask`; its `completionHandler` remains available to the session until background events finish, even after the client is released. The handler is cleared and called once on the main actor; install a new handler for each background-session event callback. Completed downloads are still moved into the download cache.

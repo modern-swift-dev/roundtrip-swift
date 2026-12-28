@@ -3,6 +3,7 @@
     #if canImport(FoundationNetworking)
         import FoundationNetworking
     #endif
+    import OSLog
     @testable import RoundTrip
     import Synchronization
     import Testing
@@ -150,6 +151,108 @@
             _ = await iterator.next()
             #expect(invocationCount.withLock { $0 } == 1)
             #expect(delegate.completionHandlerState.withLock { $0 == nil })
+        }
+
+        @Test func `delegate queue has utility priority`() {
+            let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.queue.\(UUID())")
+            #expect(client.session.delegateQueue.underlyingQueue?.qos == .utility)
+        }
+
+        @Test func `transfers have no earliest start`() throws {
+            let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.start.\(UUID())")
+            defer { client.session.invalidateAndCancel() }
+            let file = try temporaryFile()
+            defer { try? FileManager.default.removeItem(at: file) }
+
+            let download = try client.download(urlRequest: requestURL())
+            let upload = try client.upload(request: requestURL(), file: file)
+
+            #expect(download.earliestBeginDate == nil)
+            #expect(upload.earliestBeginDate == nil)
+        }
+
+        @Test(arguments: ["example.com/file", "/file", "ftp://example.com/file", "file:///file", "https:///file", "https:file"])
+        func `transfer without an HTTP URL throws invalid URL`(string: String) throws {
+            let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.url.\(UUID())")
+            defer { client.session.invalidateAndCancel() }
+            let request = SimpleBackgroundRequest(url: try #require(URL(string: string)))
+            let file = try temporaryFile()
+            defer { try? FileManager.default.removeItem(at: file) }
+
+            expectInvalidURL { try client.download(urlRequest: request) }
+            expectInvalidURL { try client.upload(request: request, file: file) }
+        }
+
+        @Test func `scheme of a transfer is case insensitive`() throws {
+            let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.scheme.\(UUID())")
+            defer { client.session.invalidateAndCancel() }
+            let request = SimpleBackgroundRequest(url: try #require(URL(string: "HTTPS://example.com/file")))
+            #expect(throws: Never.self) { try client.download(urlRequest: request) }
+        }
+
+        @Test func `upload of a directory or an unreadable file throws file not found`() throws {
+            let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.file.\(UUID())")
+            defer { client.session.invalidateAndCancel() }
+            let unreadable = try temporaryFile()
+            defer { try? FileManager.default.removeItem(at: unreadable) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+
+            for file in [FileManager.default.temporaryDirectory, unreadable] {
+                do {
+                    _ = try client.upload(request: requestURL(), file: file)
+                    Issue.record("Expected an error for \(file.path)")
+                } catch let ApiError.fileNotFound(url) {
+                    #expect(url == file)
+                }
+            }
+        }
+
+        @Test func `upload accepts a symbolic link to a file`() throws {
+            let client = BackgroundHttpClient(name: "BackgroundHttpClientTests.link.\(UUID())")
+            defer { client.session.invalidateAndCancel() }
+            let file = try temporaryFile()
+            defer { try? FileManager.default.removeItem(at: file) }
+            let link = FileManager.default.temporaryDirectory.appendingPathComponent("background-link-\(UUID())")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+            defer { try? FileManager.default.removeItem(at: link) }
+
+            let task = try client.upload(request: requestURL(), file: link)
+
+            #expect(task.countOfBytesClientExpectsToSend == 6)
+        }
+
+        @Test func `transfer that ends without a request is logged`() throws {
+            let name = "BackgroundHttpClientTests.log.\(UUID())"
+            let start = Date()
+            let session = URLSession(configuration: .background(withIdentifier: name))
+            defer { session.invalidateAndCancel() }
+            // A background session creates a task without a request for a URL without a scheme.
+            let task = session.downloadTask(with: try #require(URL(string: "example.com/file")))
+            try #require(task.currentRequest == nil)
+
+            BackgroundSessionDelegate { _ in }.urlSession(session, task: task, didCompleteWithError: URLError(.unsupportedURL))
+
+            let store = try OSLogStore(scope: .currentProcessIdentifier)
+            let entries = try store
+                .getEntries(at: store.position(date: start), matching: NSPredicate(format: "subsystem == %@ AND composedMessage CONTAINS %@", "RoundTrip", name))
+            #expect(entries.contains { $0.composedMessage.contains("NSURLErrorDomain -1002") })
+        }
+
+        private func expectInvalidURL(sourceLocation: SourceLocation = #_sourceLocation, _ transfer: () throws -> URLSessionTask) {
+            do {
+                _ = try transfer()
+                Issue.record("Expected an error", sourceLocation: sourceLocation)
+            } catch ApiError.invalidURL {
+                // Expected.
+            } catch {
+                Issue.record(error, sourceLocation: sourceLocation)
+            }
+        }
+
+        private func temporaryFile() throws -> URL {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("background-upload-\(UUID()).txt")
+            try Data("upload".utf8).write(to: file)
+            return file
         }
 
         private func requestURL() throws -> URL {
