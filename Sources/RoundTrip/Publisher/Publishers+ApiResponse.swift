@@ -53,6 +53,8 @@
         }
 
         /// Cleanup the multipart body after the request is complete
+        ///
+        /// Put this after `retry`. Otherwise the first failure deletes the file that the next attempt needs.
         func cleanup(body: MultipartBody) -> AnyPublisher<ApiResponse, ApiError> {
             handleEvents(
                 receiveSubscription: nil,

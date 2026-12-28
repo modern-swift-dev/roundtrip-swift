@@ -210,6 +210,14 @@ import Foundation
         }
     #endif
 
+    /// Whether a file can be uploaded. `URLSession` sends an empty body for a missing file, and
+    /// never sends one that it cannot read.
+    package static func isReadableFile(at url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().path
+        let type = try? FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+        return type == .typeRegular && FileManager.default.isReadableFile(atPath: path)
+    }
+
     package static func fileSize(at url: URL) -> Int64? {
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)

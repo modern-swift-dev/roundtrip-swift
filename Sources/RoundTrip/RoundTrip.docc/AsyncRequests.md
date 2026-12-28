@@ -18,7 +18,7 @@ guard let profile = response.payloadAs(Profile.self) else {
 }
 ```
 
-For an in-memory upload, call `upload(request:data:progress:)`. For a file, call `fileUpload(request:from:progress:)`. Both return `ApiResponse`; validate the status and decode the body just as you would for a data request.
+For an in-memory upload, call `upload(request:data:progress:)`. For a file, call `fileUpload(request:from:progress:)`. A file that is missing or unreadable throws `ApiError.fileNotFound`, and nothing is sent. Both return `ApiResponse`; validate the status and decode the body just as you would for a data request.
 
 ## Redirects
 

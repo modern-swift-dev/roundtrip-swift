@@ -16,6 +16,9 @@ import Foundation
 /// builder.addJsonPart("metadata", data: metadata)
 /// let body = try builder.build()
 /// ```
+///
+/// A body can be uploaded once, because the clients delete its file when the upload ends. Build a new
+/// body to try again.
 public struct MultipartBody {
 
     /// The content type

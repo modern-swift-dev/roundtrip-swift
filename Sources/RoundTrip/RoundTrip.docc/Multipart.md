@@ -22,6 +22,8 @@ let response = try await HttpClient().multiPartUpload(request: request, body: bo
 try response.checkForStatusCodeValidity(validStatusCode: [201])
 ```
 
+A body can be uploaded once. A second upload of the same body throws `ApiError.fileNotFound`, so build a new body to try again. In a Combine chain, put `cleanup(body:)` after `retry`.
+
 Do not call `cleanup()` before the upload finishes. Call it yourself only when you build a body but do not give it to a client.
 
 The builder handles partial stream writes and reports write failures from `build()`. `build()` also throws when a part could not be added, for example because its file is missing or its value cannot be encoded. A failed build removes the incomplete temporary file instead of returning a truncated body.

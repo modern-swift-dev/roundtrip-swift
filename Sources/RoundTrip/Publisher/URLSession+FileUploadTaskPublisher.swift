@@ -24,7 +24,8 @@
 
             /// The response body and the response. The status code is not checked.
             public typealias Output = (data: Data?, response: URLResponse)
-            /// The transport error, or `URLError(.badServerResponse)` when there is no response.
+            /// `URLError(.fileDoesNotExist)` when ``file`` is not a readable file, the transport error, or
+            /// `URLError(.badServerResponse)` when there is no response.
             public typealias Failure = any Error
 
             /// The file to upload.
@@ -69,6 +70,9 @@
 
         convenience init(subscriber: SubscriberType, session: URLSession, request: URLRequest, file: URL, progress: Progress? = nil) {
             self.init(subscriber: subscriber, progress: progress) { subscription in
+                guard RoundTripSupport.isReadableFile(at: file) else {
+                    throw URLError(.fileDoesNotExist)
+                }
                 let task = session.uploadTask(with: request, fromFile: file) { [weak subscription] data, response, error in
                     subscription?.complete(response: response, error: error) { (data: data, response: $0) }
                 }

@@ -225,7 +225,9 @@ public final class HttpClient: Sendable {
     /// - parameter body: The multipart data
     /// - parameter progress: The parent progress object for the transfer
     /// - returns: The api response
-    /// - throws: An error if body creation, request construction, or transfer fails.
+    /// - throws: `ApiError.fileNotFound` when the file of the body is gone, which happens when a
+    ///   `MultipartBody` is uploaded again, or an error if body creation, request construction, or
+    ///   transfer fails.
     public func multiPartUpload(request: any URLRequestConvertible, body: any MultipartBodyConvertible, progress: Progress? = nil) async throws -> ApiResponse {
         let requestBody = try body.multiPartBody(encoder: RoundTripSupport.makeJSONEncoder())
         defer {
@@ -241,7 +243,8 @@ public final class HttpClient: Sendable {
     /// - parameter source: The source file
     /// - parameter progress: The parent progress object for the transfer
     /// - returns: The api response
-    /// - throws: An error if request construction or transfer fails.
+    /// - throws: `ApiError.fileNotFound` when `source` is not a readable file, or an error if request
+    ///   construction or transfer fails.
     public func fileUpload(request: any URLRequestConvertible, from source: URL, progress: Progress? = nil) async throws -> ApiResponse {
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
         return try await upload(request, file: source, progress: progress)
