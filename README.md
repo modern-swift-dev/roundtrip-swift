@@ -18,6 +18,7 @@ Linux differs in these ways:
 
 - RoundTrip logs errors to standard error instead of `os.Logger`, and logs no debug messages.
 - Keep every `HttpClient`, `RestClient` and `NetworkService`, and the `session` of your own `NetworkServiceProtocol` types, for the life of the process. FoundationNetworking aborts the process when it releases a `URLSession` that holds an idle HTTPS connection, which any HTTPS call can leave behind. Releasing a client releases its sessions, and `invalidate(recreate: true)` replaces one. RoundTrip can't prevent this. Opening and ending any number of event streams on one client is safe.
+- Upload progress stays at 0 until the upload ends, and then moves to 1. FoundationNetworking does not report the bytes it sends.
 - The server-sent event streams of a client share a second `URLSession`, made from the configuration of the client's session, and each WebSocket connection runs on its own connection. `invalidate()`, `cancelAll()` and releasing the client do not close them. Cancel the iterating task, or release the stream or connection, to close it.
 - An event stream that is read too slowly fails. When more than 16 MiB wait for the reader, iteration delivers what arrived, then throws `URLError.dataLengthExceedsMaximum`. On Apple platforms the server has to wait instead.
 - An event stream whose HTTP/1.1 connection closes between two chunks throws. On Apple platforms it ends like a complete stream, because `URLSession` reports no error.

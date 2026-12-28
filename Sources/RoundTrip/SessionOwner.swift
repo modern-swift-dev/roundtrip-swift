@@ -173,10 +173,10 @@ package final class SessionOwner: Sendable {
     }
 
     /// Uploads a file.
-    /// - parameter progress: The parent of the task's progress. Its total grows by the size of the file.
+    /// - parameter progress: Follows the task. The caller finishes it.
     /// - throws: `ApiError.fileNotFound` when `file` is not a readable file, `URLError.cancelled` when
     ///   the session is invalidated, or the transfer error.
-    package func upload(_ request: URLRequest, file: URL, progress: Progress?) async throws -> (Data, URLResponse) {
+    package func upload(_ request: URLRequest, file: URL, progress: UploadProgress) async throws -> (Data, URLResponse) {
         guard RoundTripSupport.isReadableFile(at: file) else {
             throw ApiError.fileNotFound(file)
         }
@@ -185,9 +185,8 @@ package final class SessionOwner: Sendable {
                 continuation.resume(with: Self.result(data, response, error))
             }
         } onCreate: { task in
-            if let progress, let size = RoundTripSupport.fileSize(at: file) {
-                progress.totalUnitCount += size
-                progress.addChild(task.progress, withPendingUnitCount: size)
+            if let size = RoundTripSupport.fileSize(at: file) {
+                progress.follow(task, size: size)
             }
         }
     }

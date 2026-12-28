@@ -37,7 +37,7 @@ public protocol NetworkServiceProtocol: Sendable {
     ///   - request: The URLRequest containing upload details
     ///   - fileUrl: Local URL of file to upload
     ///   - timeout: Maximum time to wait for upload completion
-    ///   - progress: Optional progress tracking
+    ///   - progress: Optional progress tracking. Its total grows by the size of the body in bytes
     /// - Returns: API response from the server
     /// - Throws: ApiError if upload fails, such as `fileNotFound` when the file is missing or unreadable
     func upload(
@@ -52,7 +52,7 @@ public protocol NetworkServiceProtocol: Sendable {
     ///   - request: The URLRequest containing upload details
     ///   - body: Multipart form data to upload
     ///   - timeout: Maximum time to wait for upload completion
-    ///   - progress: Optional progress tracking
+    ///   - progress: Optional progress tracking. Its total grows by the size of the body in bytes
     /// - Returns: API response from the server
     /// - Throws: ApiError if upload fails, such as `fileNotFound` when the file is missing or unreadable
     func multiPartUpload(

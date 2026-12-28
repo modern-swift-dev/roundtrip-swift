@@ -103,6 +103,8 @@ Send after `connected`. A message sent while the client is not connected publish
 
 An upload times out after one hour by default. Set `timeoutInterval` on the request to change that. The value 60 is the default of every request, so it counts as not set.
 
+A parent `Progress` grows by the size of the body, and its fraction reaches 1 once the response arrives. An upload that is sent again after a token refresh counts once. RoundTrip's Async requests article covers upload progress.
+
 ## Multipart cleanup
 
 `postMultipart` removes the temporary body file after completion, including when request construction fails. `NetworkService` retains the same file through an access-token refresh and retry, then removes it on success or failure. It does not load a second copy of the upload into memory for retry.

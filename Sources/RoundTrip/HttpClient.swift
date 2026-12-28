@@ -205,22 +205,21 @@ public final class HttpClient: Sendable {
     /// Execute upload task asynchronously
     /// - parameter request: The Request
     /// - parameter data: The source data
-    /// - parameter progress: The parent progress object for the transfer
+    /// - parameter progress: The parent progress object for the transfer. Its total grows by the size
+    ///   of the body in bytes, for each call.
     /// - returns: The api response
     /// - throws: An error if request construction or transfer fails.
     public func upload(request: any URLRequestConvertible, data: Data, progress: Progress? = nil) async throws -> ApiResponse {
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
+        let progress = UploadProgress(parent: progress)
         let rawResponse: (Data, URLResponse) = try await sessionOwner.perform { session, continuation in
             session.uploadTask(with: request, from: data) { data, response, error in
                 continuation.resume(with: SessionOwner.result(data, response, error))
             }
         } onCreate: { task in
-            if let progress {
-                progress.totalUnitCount += Int64(data.count)
-                progress.addChild(task.progress, withPendingUnitCount: Int64(data.count))
-            }
+            progress.follow(task, size: Int64(data.count))
         }
-
+        progress.finish()
         return ApiResponse(data: rawResponse.0, response: rawResponse.1)
     }
 
@@ -229,7 +228,8 @@ public final class HttpClient: Sendable {
     /// Execute upload task asynchronously
     /// - parameter request: The Request
     /// - parameter body: The multipart data
-    /// - parameter progress: The parent progress object for the transfer
+    /// - parameter progress: The parent progress object for the transfer. Its total grows by the size
+    ///   of the body in bytes, for each call.
     /// - returns: The api response
     /// - throws: `ApiError.fileNotFound` when the file of the body is gone, which happens when a
     ///   `MultipartBody` is uploaded again, or an error if body creation, request construction, or
@@ -247,7 +247,8 @@ public final class HttpClient: Sendable {
     /// Execute upload task asynchronously
     /// - parameter request: The Request
     /// - parameter source: The source file
-    /// - parameter progress: The parent progress object for the transfer
+    /// - parameter progress: The parent progress object for the transfer. Its total grows by the size
+    ///   of the body in bytes, for each call.
     /// - returns: The api response
     /// - throws: `ApiError.fileNotFound` when `source` is not a readable file, or an error if request
     ///   construction or transfer fails.
@@ -257,7 +258,9 @@ public final class HttpClient: Sendable {
     }
 
     private func upload(_ request: URLRequest, file: URL, progress: Progress?) async throws -> ApiResponse {
+        let progress = UploadProgress(parent: progress)
         let rawResponse = try await sessionOwner.upload(request, file: file, progress: progress)
+        progress.finish()
         return ApiResponse(data: rawResponse.0, response: rawResponse.1)
     }
 

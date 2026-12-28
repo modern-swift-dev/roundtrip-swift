@@ -139,21 +139,24 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         timeout: TimeInterval = 3600.0,
         progress: Progress?
     ) async throws -> ApiResponse {
-        try await executeWithRefresh(request: request) { [self] request in
+        let uploadProgress = UploadProgress(parent: progress)
+        let response = try await executeWithRefresh(request: request) { [self] request in
             try await uploadWithoutRefresh(
                 request: request,
                 fileUrl: fileUrl,
                 timeout: timeout,
-                progress: progress
+                progress: uploadProgress
             )
         }
+        uploadProgress.finish()
+        return response
     }
 
     private func uploadWithoutRefresh(
         request: URLRequest,
         fileUrl: URL,
         timeout: TimeInterval,
-        progress: Progress?
+        progress: UploadProgress
     ) async throws -> ApiResponse {
         var uploadRequest = request
         uploadRequest.timeoutInterval = timeout
@@ -181,15 +184,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         defer {
             body.cleanup()
         }
-        let fileURL = body.url
-        return try await executeWithRefresh(request: request) { [self] request in
-            try await uploadWithoutRefresh(
-                request: request,
-                fileUrl: fileURL,
-                timeout: timeout,
-                progress: progress
-            )
-        }
+        return try await upload(request: request, fileUrl: body.url, timeout: timeout, progress: progress)
     }
 
     /// Download a file to the filesystem

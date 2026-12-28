@@ -220,7 +220,8 @@ import Foundation
 
     package static func fileSize(at url: URL) -> Int64? {
         do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            // The attributes of a symbolic link describe the link, not the file.
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
             if let size = attributes[.size] as? NSNumber {
                 return size.int64Value
             }

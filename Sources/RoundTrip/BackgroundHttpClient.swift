@@ -244,15 +244,13 @@
             countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown,
             taskDescription: String? = nil
         ) throws -> URLSessionUploadTask {
-            // The attributes of a symbolic link describe the link, not the file.
-            let resolvedFile = file.resolvingSymlinksInPath()
             guard file.isFileURL, RoundTripSupport.isReadableFile(at: file) else {
                 throw ApiError.fileNotFound(file)
             }
 
             let request = try Self.buildRequest(request)
-            let size = RoundTripSupport.fileSize(at: resolvedFile)
-            let task = session.uploadTask(with: request, fromFile: resolvedFile)
+            let size = RoundTripSupport.fileSize(at: file)
+            let task = session.uploadTask(with: request, fromFile: file.resolvingSymlinksInPath())
             task.countOfBytesClientExpectsToSend = size ?? countOfBytesClientExpectsToSend
             task.countOfBytesClientExpectsToReceive = countOfBytesClientExpectsToReceive
             task.taskDescription = taskDescription
