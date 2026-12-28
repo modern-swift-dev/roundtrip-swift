@@ -79,18 +79,29 @@ package final class SessionOwner: Sendable {
     #if !canImport(FoundationNetworking)
         /// Calls an async method of the session that creates a task, which no lock can cover.
         ///
-        /// Invalidating waits until the task is created, and then cancels it.
+        /// Invalidating waits until the task is created, and then cancels it. `URLSession` can miss that
+        /// a task ended right after its creation, and its method then never returns. This one does.
         /// - parameter body: Calls the method, and passes it the task delegate.
         /// - throws: `URLError.cancelled` when the session is invalidated, or the error of `body`.
-        package func withSession<Output>(_ body: (URLSession, any URLSessionTaskDelegate) async throws -> Output) async throws -> Output {
-            let (session, creation) = try state.withLock { state in
+        package func withSession<Output: Sendable>(
+            _ body: @escaping @Sendable (URLSession, any URLSessionTaskDelegate) async throws -> Output
+        ) async throws -> Output {
+            let (session, observer) = try state.withLock { state in
                 guard !state.isInvalidated else {
                     throw URLError(.cancelled)
                 }
-                return (state.session, TaskCreation(state.creations))
+                return (state.session, TaskObserver(state.creations))
             }
-            defer { creation.end() }
-            return try await body(session, creation)
+            let call = Task {
+                defer { observer.callEnded() }
+                return try await body(session, observer)
+            }
+            try await withTaskCancellationHandler {
+                try await observer.outcome.wait {}
+            } onCancel: {
+                call.cancel()
+            }
+            return try await call.value
         }
     #endif
 
@@ -185,25 +196,44 @@ package final class SessionOwner: Sendable {
 }
 
 #if !canImport(FoundationNetworking)
-    /// Holds back the invalidation of a session until `URLSession` has created a task.
-    private final class TaskCreation: NSObject, URLSessionTaskDelegate, Sendable {
-        private let group: Mutex<DispatchGroup?>
+    /// Follows the task that an async method of `URLSession` creates.
+    ///
+    /// It holds back the invalidation of the session until the task exists.
+    private final class TaskObserver: NSObject, URLSessionTaskDelegate, Sendable {
+        private let creation: Mutex<DispatchGroup?>
 
-        init(_ group: DispatchGroup) {
-            group.enter()
-            self.group = Mutex(group)
+        /// Finishes when the method returns or throws, or when it missed the error of its task.
+        let outcome = OutcomeWait()
+
+        init(_ creations: DispatchGroup) {
+            creations.enter()
+            creation = Mutex(creations)
         }
 
         /// The method can also throw without creating a task.
-        func end() {
-            group.withLock { group in
-                group?.leave()
-                group = nil
+        func callEnded() {
+            creationEnded()
+            outcome.finish(nil)
+        }
+
+        func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+            creationEnded()
+            // The session calls its own delegate only when the task delegate lacks the method.
+            (session.delegate as? any URLSessionTaskDelegate)?.urlSession?(session, didCreateTask: task)
+        }
+
+        /// The method keeps this callback to itself, except when it did not wait for the task yet.
+        func urlSession(_: URLSession, task _: URLSessionTask, didCompleteWithError error: any Error?) {
+            if let error {
+                outcome.finish(.failure(error))
             }
         }
 
-        func urlSession(_: URLSession, didCreateTask _: URLSessionTask) {
-            end()
+        private func creationEnded() {
+            creation.withLock { creation in
+                creation?.leave()
+                creation = nil
+            }
         }
     }
 #endif

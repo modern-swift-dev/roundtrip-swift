@@ -9,6 +9,7 @@
     #endif
     import LoopbackTestSupport
     @testable import RoundTrip
+    import Synchronization
     import Testing
 
     @Suite(.serialized, .timeLimit(.minutes(1))) struct HttpClientInvalidationTests {
@@ -166,6 +167,34 @@
                 #expect(error?.code == .cancelled || error?.code == .cannotConnectToHost)
             }
 
+            @Test func `a cancelled task ends the call when URLSession does not return`() async throws {
+                let owner = SessionOwner(URLSession(configuration: .ephemeral))
+                let request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:1/")))
+
+                let error = await #expect(throws: URLError.self) {
+                    try await owner.withSession { session, delegate in
+                        let task = session.dataTask(with: request)
+                        task.delegate = delegate
+                        task.cancel()
+                        // `bytes(for:)` waits like this when it misses the cancellation.
+                        try await Task.sleep(for: .seconds(600))
+                    }
+                }
+                #expect(error?.code == .cancelled)
+            }
+
+            @Test func `the delegate of the session hears that an async method created a task`() async throws {
+                let delegate = RecordingDelegate()
+                let owner = SessionOwner(URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil))
+                let request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:1/")))
+
+                await #expect(throws: URLError.self) {
+                    try await owner.responseBodyBytes(for: request)
+                }
+
+                #expect(delegate.createdTasks.withLock { $0 } == 1)
+            }
+
             @Test func `invalidating cancels an event stream that waits for its headers`() async throws {
                 let requestReceived = AsyncStream.makeStream(of: Void.self)
                 let server = try LoopbackServer.start { _, connection in
@@ -262,6 +291,14 @@
             try LoopbackServer.start { _, connection in
                 try connection.respond(status: 200, headers: ["Content-Type": "text/event-stream"], body: Data("data: one\n\n".utf8))
             }
+        }
+    }
+
+    private final class RecordingDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+        let createdTasks = Mutex(0)
+
+        func urlSession(_: URLSession, didCreateTask _: URLSessionTask) {
+            createdTasks.withLock { $0 += 1 }
         }
     }
 #endif
