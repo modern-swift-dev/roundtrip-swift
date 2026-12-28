@@ -24,6 +24,9 @@ public protocol NetworkServiceProtocol: Sendable {
     var session: URLSession { get }
 
     /// Executes a basic HTTP request
+    ///
+    /// ``NetworkService`` refreshes a rejected `Bearer` token, except for a request with an
+    /// `httpBodyStream`: it can't be sent again, so its `401` is returned at once.
     /// - Parameter request: The URLRequest to execute
     /// - Returns: API response containing status code, headers and data
     /// - Throws: ApiError if request fails

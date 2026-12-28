@@ -4,6 +4,7 @@
 import Dispatch
 import Foundation
 import RoundTrip
+import Synchronization
 #if canImport(Security)
     import Security
 #endif
@@ -31,6 +32,8 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     private let queue: OperationQueue
 
     private let accessTokenRefresher: any AccessTokenRefresher?
+
+    private let lastReplacement = LastTokenReplacement()
 
     private static func makeQueue() -> OperationQueue {
         let queue = OperationQueue()
@@ -100,6 +103,10 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     }
 
     /// Create a ApiResponse/ApiError for specified URL Request
+    ///
+    /// A `401` response to a request with a `Bearer` token is retried with a new token from the
+    /// configured ``AccessTokenRefresher``. A request with an `httpBodyStream` can't be sent again, so
+    /// its `401` is returned at once.
     /// - parameter request: The URL Request
     /// - returns: The repsonse
     public func execute(request: URLRequest) async throws -> ApiResponse {
@@ -235,51 +242,50 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
 
     /// Opens a server-sent events stream
     ///
-    /// A `401` response to a request with a `Bearer` token refreshes the token once through the
+    /// A `401` response to a request with a `Bearer` token refreshes the token through the
     /// configured ``AccessTokenRefresher`` and retries with the new token, as ``execute(request:)``
     /// does. The method returns once a successful response starts to arrive.
     /// - parameter request: The URL Request
     /// - parameter validStatusCode: HTTP status codes considered valid for this request
     /// - returns: The events of the response body
     public func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
-        let (bytes, response) = try await sessionOwner.serverSentEventBytes(for: request)
-        if (response as? HTTPURLResponse)?.statusCode == 401,
-           let failedAccessToken = bearerToken(from: request) {
-            let accessToken: String?
-            do {
-                accessToken = try await refreshAccessToken(after: failedAccessToken)
-            } catch {
-                bytes.task.cancel()
-                throw error
+        var attempt = RequestAttempt(request: request)
+        while true {
+            let (bytes, response) = try await sessionOwner.serverSentEventBytes(for: attempt.request)
+            if (response as? HTTPURLResponse)?.statusCode == 401 {
+                do {
+                    if let retry = try await retry(of: attempt) {
+                        bytes.task.cancel()
+                        attempt = retry
+                        continue
+                    }
+                } catch {
+                    bytes.task.cancel()
+                    throw error
+                }
             }
-
-            if let accessToken {
-                bytes.task.cancel()
-                let retry = replacingBearerToken(in: request, with: accessToken)
-                let (bytes, response) = try await sessionOwner.serverSentEventBytes(for: retry)
-                return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
-            }
+            return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
         }
-        return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
     }
 
     /// Opens a WebSocket connection
     ///
     /// When the server answers `401` to a handshake with a `Bearer` token, the method refreshes
-    /// the token once through the configured ``AccessTokenRefresher`` and retries with the new
+    /// the token through the configured ``AccessTokenRefresher`` and retries with the new
     /// token, as ``execute(request:)`` does. The method returns once the server accepts the handshake.
     /// - parameter request: The URL Request
     /// - returns: The open connection
     public func webSocket(request: URLRequest) async throws -> WebSocketConnection {
-        do {
-            return try await sessionOwner.openWebSocket(request)
-        } catch let error as ApiError {
-            guard case .invalidStatusCode(401, _) = error,
-                  let failedAccessToken = bearerToken(from: request),
-                  let accessToken = try await refreshAccessToken(after: failedAccessToken) else {
-                throw error
+        var attempt = RequestAttempt(request: request)
+        while true {
+            do {
+                return try await sessionOwner.openWebSocket(attempt.request)
+            } catch let error as ApiError {
+                guard case .invalidStatusCode(401, _) = error, let retry = try await retry(of: attempt) else {
+                    throw error
+                }
+                attempt = retry
             }
-            return try await sessionOwner.openWebSocket(replacingBearerToken(in: request, with: accessToken))
         }
     }
 
@@ -317,47 +323,100 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         request: URLRequest,
         operation: @Sendable (URLRequest) async throws -> ApiResponse
     ) async throws -> ApiResponse {
-        let response = try await operation(request)
-        guard response.isUnauthorized,
-              let failedAccessToken = bearerToken(from: request),
-              let accessToken = try await refreshAccessToken(after: failedAccessToken) else {
-            return response
-        }
-
-        return try await operation(replacingBearerToken(in: request, with: accessToken))
-    }
-
-    private func refreshAccessToken(after failedAccessToken: String) async throws -> String? {
-        guard let accessTokenRefresher else {
-            return nil
-        }
-        return try await Self.refreshCoordinator.refresh(
-            failedAccessToken: failedAccessToken,
-            refresher: accessTokenRefresher,
-            execute: { [self] request in
-                try await executeWithoutRefresh(request: request)
+        var attempt = RequestAttempt(request: request)
+        while true {
+            let response = try await operation(attempt.request)
+            guard response.isUnauthorized, let retry = try await retry(of: attempt) else {
+                return response
             }
-        )
+            attempt = retry
+        }
     }
 
-    private func bearerToken(from request: URLRequest) -> String? {
-        guard let authorization = request.value(forHTTPHeaderField: "Authorization"),
-              authorization.hasPrefix("Bearer ") else {
+    /// Replaces the token of a request that the server answered with `401`.
+    /// - returns: The request to send next, or `nil` when the caller gets the `401`.
+    private func retry(of attempt: RequestAttempt) async throws -> RequestAttempt? {
+        guard attempt.remainingRetries > 0,
+              let accessTokenRefresher,
+              let failedAccessToken = attempt.request.replaceableBearerToken,
+              let replacement = try await Self.refreshCoordinator.replacement(
+                  for: failedAccessToken,
+                  lastReplacement: lastReplacement,
+                  refresher: accessTokenRefresher,
+                  execute: { [self] request in
+                      try await executeWithoutRefresh(request: request)
+                  }
+              ) else {
             return nil
         }
-        return String(authorization.dropFirst("Bearer ".count))
-    }
 
-    private func replacingBearerToken(in request: URLRequest, with accessToken: String) -> URLRequest {
-        var request = request
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        return request
+        var retry = attempt
+        retry.request.bearerTokenAuthorization(replacement.accessToken)
+        switch replacement {
+            case .remembered:
+                retry.remainingRetries -= 1
+            case .refreshed:
+                retry.remainingRetries = 0
+        }
+        return retry
+    }
+}
+
+/// A request, and how often it can still be sent again after a `401`.
+private struct RequestAttempt {
+    var request: URLRequest
+
+    /// A new token gets one retry. A remembered one may have expired since, which allows another.
+    var remainingRetries = 2
+}
+
+private extension URLRequest {
+    /// The `Bearer` token, when the request can be sent again with another one. A body stream was
+    /// read by the first attempt.
+    var replaceableBearerToken: String? {
+        let scheme = "bearer "
+        guard httpBodyStream == nil,
+              let authorization = value(forHTTPHeaderField: "Authorization"),
+              authorization.prefix(scheme.count).lowercased() == scheme else {
+            return nil
+        }
+        return String(authorization.dropFirst(scheme.count))
     }
 }
 
 private extension ApiResponse {
     var isUnauthorized: Bool {
         statusCode == 401
+    }
+}
+
+/// Where a replacement token comes from.
+private enum AccessTokenReplacement {
+    /// An earlier refresh of the same failed token
+    case remembered(String)
+    /// A refresh that the request waited for
+    case refreshed(String)
+
+    var accessToken: String {
+        switch self {
+            case let .remembered(accessToken),
+                 let .refreshed(accessToken):
+                accessToken
+        }
+    }
+}
+
+/// The last successful refresh of a service. It answers the requests that were sent with the old
+/// token, and rejected after the refresh ended.
+private final class LastTokenReplacement: Sendable {
+    private let tokens = Mutex<(failed: String, new: String)?>(nil)
+
+    func accessToken(after failedAccessToken: String) -> String? {
+        tokens.withLock { $0?.failed == failedAccessToken ? $0?.new : nil }
+    }
+
+    func store(_ accessToken: String, after failedAccessToken: String) {
+        tokens.withLock { $0 = (failedAccessToken, accessToken) }
     }
 }
 
@@ -369,21 +428,34 @@ private actor AccessTokenRefreshCoordinator {
         let failedAccessToken: String
     }
 
-    private var waiters: [Key: [UUID: CheckedContinuation<String?, any Error>]] = [:]
+    private struct Refresh {
+        /// Of the services that share the refresh
+        var lastReplacements: [LastTokenReplacement] = []
+        var waiters: [UUID: CheckedContinuation<String?, any Error>] = [:]
+    }
 
-    func refresh(
-        failedAccessToken: String,
+    private var refreshes: [Key: Refresh] = [:]
+
+    /// Returns the remembered replacement of a failed token, or waits for a refresh of it.
+    /// - parameter lastReplacement: Remembers the result for the calling service
+    func replacement(
+        for failedAccessToken: String,
+        lastReplacement: LastTokenReplacement,
         refresher: any AccessTokenRefresher,
         execute: @escaping NetworkRequestExecutor
-    ) async throws -> String? {
+    ) async throws -> AccessTokenReplacement? {
         let key = Key(
             refresher: ObjectIdentifier(refresher),
             failedAccessToken: failedAccessToken
         )
         try Task.checkCancellation()
 
-        if waiters[key] == nil {
-            waiters[key] = [:]
+        if let accessToken = lastReplacement.accessToken(after: failedAccessToken) {
+            return .remembered(accessToken)
+        }
+
+        if refreshes[key] == nil {
+            refreshes[key] = Refresh()
             // The refresh runs in its own task, so that cancelling the request that started it
             // does not fail the other requests waiting for the same token.
             Task {
@@ -396,7 +468,10 @@ private actor AccessTokenRefreshCoordinator {
                 finish(key: key, result: result)
             }
         }
-        return try await waitForRefresh(key: key)
+        if refreshes[key]?.lastReplacements.contains(where: { $0 === lastReplacement }) == false {
+            refreshes[key]?.lastReplacements.append(lastReplacement)
+        }
+        return try await waitForRefresh(key: key).map { .refreshed($0) }
     }
 
     private func waitForRefresh(key: Key) async throws -> String? {
@@ -404,7 +479,7 @@ private actor AccessTokenRefreshCoordinator {
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                waiters[key]?[id] = continuation
+                refreshes[key]?.waiters[id] = continuation
             }
         } onCancel: {
             Task { await self.cancelWaiter(key: key, id: id) }
@@ -412,15 +487,20 @@ private actor AccessTokenRefreshCoordinator {
     }
 
     private func cancelWaiter(key: Key, id: UUID) {
-        waiters[key]?.removeValue(forKey: id)?.resume(throwing: CancellationError())
+        refreshes[key]?.waiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
     private func finish(key: Key, result: RefreshResult) {
-        let completedWaiters = waiters.removeValue(forKey: key)
-        guard let completedWaiters else {
+        guard let refresh = refreshes.removeValue(forKey: key) else {
             return
         }
-        for continuation in completedWaiters.values {
+        // A refresher that returns the failed token has no new one yet, so ask it again next time.
+        if case let .success(accessToken?) = result, accessToken != key.failedAccessToken {
+            for lastReplacement in refresh.lastReplacements {
+                lastReplacement.store(accessToken, after: key.failedAccessToken)
+            }
+        }
+        for continuation in refresh.waiters.values {
             continuation.resume(with: result)
         }
     }

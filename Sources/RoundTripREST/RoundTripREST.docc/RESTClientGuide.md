@@ -56,6 +56,14 @@ A redirect that leaves the origin of the request (its scheme, host and port) dro
 
 If an API redirects to another server that needs a credential, call that server directly. The same goes for a base URL that redirects from `http` to `https`: use the `https` address. RoundTrip's Async requests article lists what `URLSession` decides itself.
 
+## Access tokens
+
+Give ``NetworkService`` an ``AccessTokenRefresher`` to replace a `Bearer` token that the server rejects with `401`. The service sends the request again with the new token. Requests with the same failed token share one refresh, and the service remembers its result for requests whose `401` arrives later. When the new token is rejected later, the service refreshes that one.
+
+- Send the refresh request with the `execute` closure you receive. A refresher that calls the same service directly deadlocks when that request gets a `401` for the same token.
+- Give the refresher its own time limit, such as a short `timeoutInterval` on its request. The service sets none, and every request with the failed token waits.
+- A request with an `httpBodyStream` can't be sent again, because its stream was already read. The caller gets the `401` at once. Use `httpBody`, or upload from a file.
+
 ## Localized data
 
 ``LocalizedData`` is an object whose `values` holds the values by language code, such as `{"values": {"en": "Hello", "fr": "Bonjour"}}`. Codes that differ only in case, such as `en` and `EN`, name the same value.

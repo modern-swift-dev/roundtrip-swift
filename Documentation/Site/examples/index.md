@@ -217,6 +217,7 @@ final class TokenRefresher: AccessTokenRefresher {
     ) async throws -> String? {
         var request = URLRequest(url: URL(string: "https://example.com/token")!)
         request.post()
+        request.timeoutInterval = 10
 
         let response = try await execute(request)
         try response.checkForStatusCodeValidity(validStatusCode: [200])
@@ -228,7 +229,11 @@ final class TokenRefresher: AccessTokenRefresher {
 let service = NetworkService(accessTokenRefresher: TokenRefresher())
 ```
 
-Send the refresh request with `execute`, which does not refresh again. Requests that fail with the same token at the same time share one refresh. Return `nil` to give up; the caller then gets the `401`.
+Send the refresh request with `execute`, which does not refresh again. Calling the same service directly deadlocks when that request gets a `401` too. Give the refresh a time limit of its own, because every request with the failed token waits for it.
+
+Requests that fail with the same token share one refresh, including those whose `401` arrives after the refresh ended. When the new token is rejected later, the service refreshes that one. Return `nil` to give up; the caller then gets the `401`.
+
+A request with an `httpBodyStream` can't be sent twice, so the caller gets its `401` at once.
 
 ## Test without a network
 
