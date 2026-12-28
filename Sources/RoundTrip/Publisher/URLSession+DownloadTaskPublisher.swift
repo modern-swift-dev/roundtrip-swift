@@ -35,16 +35,26 @@
             /// The request to send.
             public let request: URLRequest
             /// The session that runs the task.
-            public let session: URLSession
+            public var session: URLSession {
+                sessionOwner.session
+            }
+
             /// The parent of the task's progress. Its `totalUnitCount` is not changed.
             public let progress: Progress?
             /// The units of ``progress`` that this download takes.
             public let pendingUnitCount: Int64
 
+            private let sessionOwner: SessionOwner
+
             /// Creates a publisher. No task starts until a subscriber requests a value.
             public init(request: URLRequest, destination: URL, session: URLSession, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
+                self.init(request: request, destination: destination, sessionOwner: SessionOwner(session), progress: progress, pendingUnitCount: pendingUnitCount)
+            }
+
+            /// Creates a publisher that uses the session its owner has on the first demand.
+            init(request: URLRequest, destination: URL, sessionOwner: SessionOwner, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
                 self.request = request
-                self.session = session
+                self.sessionOwner = sessionOwner
                 self.destination = destination
                 self.progress = progress
                 self.pendingUnitCount = pendingUnitCount
@@ -55,7 +65,7 @@
                 DownloadTaskPublisher.Output == S.Input {
                 let subscription = DownloadTaskSubscription(
                     subscriber: subscriber,
-                    session: session,
+                    sessionOwner: sessionOwner,
                     request: request,
                     destination: destination,
                     progress: progress,
@@ -73,15 +83,17 @@
 
     extension URLSession.TransferTaskSubscription where SubscriberType.Input == (url: URL, response: URLResponse) {
 
-        convenience init(subscriber: SubscriberType, session: URLSession, request: URLRequest, destination: URL, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
+        convenience init(subscriber: SubscriberType, sessionOwner: SessionOwner, request: URLRequest, destination: URL, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
             self.init(subscriber: subscriber, progress: progress) { subscription in
-                let task = session.downloadTask(with: request) { [weak subscription] temporaryFile, response, error in
-                    subscription?.complete(response: response, error: error) { response in
-                        guard let temporaryFile else {
-                            throw URLError(.fileDoesNotExist)
+                let task = try sessionOwner.withSession { session in
+                    session.downloadTask(with: request) { [weak subscription] temporaryFile, response, error in
+                        subscription?.complete(response: response, error: error) { response in
+                            guard let temporaryFile else {
+                                throw URLError(.fileDoesNotExist)
+                            }
+                            try FileManager.default.moveItem(at: temporaryFile, to: destination)
+                            return (url: destination, response: response)
                         }
-                        try FileManager.default.moveItem(at: temporaryFile, to: destination)
-                        return (url: destination, response: response)
                     }
                 }
                 return (task, pendingUnitCount)

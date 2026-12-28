@@ -181,7 +181,7 @@ public extension HttpClient {
         var request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
         request.setValue(ServerSentEvents.mimeType, forHTTPHeaderField: "Accept")
 
-        let (bytes, response) = try await currentSession().responseBodyBytes(for: request)
+        let (bytes, response) = try await sessionOwner.responseBodyBytes(for: request)
         return try await ServerSentEvents(
             bytes: bytes,
             response: response,

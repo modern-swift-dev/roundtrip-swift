@@ -18,7 +18,7 @@
                 weak var delegate: AnyObject?
                 autoreleasepool {
                     let client = HttpClient()
-                    delegate = client.currentSession().delegate
+                    delegate = client.sessionOwner.session.delegate
                     #expect(delegate != nil)
                 }
                 for _ in 0 ..< 100 where delegate != nil {

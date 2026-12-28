@@ -27,7 +27,7 @@
             private struct State {
                 var subscriber: SubscriberType?
                 /// Owns the request and its body, so it is released as soon as it is not needed.
-                var makeTransfer: (@Sendable (TransferTaskSubscription) -> Transfer)?
+                var makeTransfer: (@Sendable (TransferTaskSubscription) throws -> Transfer)?
                 var task: URLSessionTask?
                 var phase = Phase.awaitingDemand
             }
@@ -40,7 +40,8 @@
 
             /// - parameter makeTransfer: Creates the task on the first demand. The task must report
             ///   its result to `complete(response:error:output:)` and hold the subscription weakly.
-            init(subscriber: SubscriberType, progress: Progress?, makeTransfer: @escaping @Sendable (TransferTaskSubscription) -> Transfer) {
+            ///   The subscriber receives an error thrown here.
+            init(subscriber: SubscriberType, progress: Progress?, makeTransfer: @escaping @Sendable (TransferTaskSubscription) throws -> Transfer) {
                 self.progress = progress
                 state = Mutex(State(subscriber: subscriber, makeTransfer: makeTransfer))
             }
@@ -52,19 +53,26 @@
                     return
                 }
 
-                let transfer = state.withLock { state -> Transfer? in
+                let result = state.withLock { state -> Result<Transfer, any Error>? in
                     guard state.phase == .awaitingDemand, let makeTransfer = state.makeTransfer else {
                         return nil
                     }
                     state.phase = .active
                     state.makeTransfer = nil
-                    let transfer = makeTransfer(self)
-                    state.task = transfer.task
-                    return transfer
+                    let result = Result { try makeTransfer(self) }
+                    state.task = try? result.get().task
+                    return result
                 }
 
-                guard let transfer else {
-                    return
+                let transfer: Transfer
+                switch result {
+                    case nil:
+                        return
+                    case let .failure(error):
+                        terminate(from: .active)?.receive(completion: .failure(error))
+                        return
+                    case let .success(created):
+                        transfer = created
                 }
                 if let progress, let pendingUnitCount = transfer.pendingUnitCount {
                     progress.addChild(transfer.task.progress, withPendingUnitCount: pendingUnitCount)

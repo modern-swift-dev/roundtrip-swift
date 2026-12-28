@@ -22,6 +22,8 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// The URL Session to be used
     public let session: URLSession
 
+    private let sessionOwner: SessionOwner
+
     /// Retained for the session lifetime so its header publisher remains available.
     private let headerObserver: NetworkServiceDelegate
 
@@ -66,6 +68,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
             self.headerObserver = headerObserver
             self.accessTokenRefresher = accessTokenRefresher
             session = URLSession(configuration: configuration, delegate: headerObserver, delegateQueue: queue)
+            sessionOwner = SessionOwner(session)
             super.init()
         }
     #else
@@ -85,13 +88,14 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
             self.headerObserver = headerObserver
             self.accessTokenRefresher = accessTokenRefresher
             session = URLSession(configuration: configuration, delegate: headerObserver, delegateQueue: queue)
+            sessionOwner = SessionOwner(session)
             super.init()
         }
     #endif
 
     /// Deinit
     deinit {
-        session.invalidateAndCancel()
+        sessionOwner.invalidateAndCancel()
         queue.cancelAllOperations()
     }
 
@@ -106,7 +110,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
 
     private func executeWithoutRefresh(request: URLRequest) async throws -> ApiResponse {
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await sessionOwner.data(for: request)
             return ApiResponse(data: data, response: response)
         } catch {
             throw error.asApiError
@@ -141,32 +145,14 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         timeout: TimeInterval,
         progress: Progress?
     ) async throws -> ApiResponse {
-        let taskReference = URLSessionTaskReference()
         var uploadRequest = request
         uploadRequest.timeoutInterval = timeout
 
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-
-                let task = session.uploadTask(with: uploadRequest, fromFile: fileUrl) { data, response, error in
-                    if let error {
-                        continuation.resume(throwing: error.asApiError)
-                        return
-                    }
-
-                    continuation.resume(returning: ApiResponse(data: data, response: response))
-                }
-
-                taskReference.store(task)
-                if let progress, let size = RoundTripSupport.fileSize(at: fileUrl) {
-                    progress.totalUnitCount += size
-                    progress.addChild(task.progress, withPendingUnitCount: size)
-                }
-                task.resume()
-
-            }
-        } onCancel: {
-            taskReference.cancel()
+        do {
+            let (data, response) = try await sessionOwner.upload(uploadRequest, file: fileUrl, progress: progress)
+            return ApiResponse(data: data, response: response)
+        } catch {
+            throw error.asApiError
         }
     }
 
@@ -203,10 +189,9 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// - returns: The Local File URL for the resulting downloads
     /// - throws: ApiError for all network-related errors that may occurs
     public func download(url: URL, in directory: URL, progress: Progress?) async throws -> URL {
-        let taskReference = URLSessionTaskReference()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let task = session.downloadTask(with: URLRequest(url: url), completionHandler: { tempUrl, response, error in
+        do {
+            return try await sessionOwner.perform { session, continuation in
+                session.downloadTask(with: URLRequest(url: url)) { tempUrl, response, error in
 
                     if let response = response as? HTTPURLResponse, response.statusCode != 200 {
                         continuation.resume(
@@ -219,7 +204,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
                     }
 
                     if let error {
-                        continuation.resume(throwing: error.asApiError)
+                        continuation.resume(throwing: error)
                         return
                     }
 
@@ -239,13 +224,12 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
                     }
 
                     continuation.resume(throwing: ApiError.unknown(nil))
-                })
-                taskReference.store(task)
+                }
+            } onCreate: { task in
                 progress?.addChild(task.progress, withPendingUnitCount: 1)
-                task.resume()
             }
-        } onCancel: {
-            taskReference.cancel()
+        } catch {
+            throw error.asApiError
         }
     }
 
@@ -258,7 +242,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// - parameter validStatusCode: HTTP status codes considered valid for this request
     /// - returns: The events of the response body
     public func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
-        let (bytes, response) = try await session.serverSentEventBytes(for: request)
+        let (bytes, response) = try await sessionOwner.serverSentEventBytes(for: request)
         if (response as? HTTPURLResponse)?.statusCode == 401,
            let failedAccessToken = bearerToken(from: request) {
             let accessToken: String?
@@ -272,7 +256,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
             if let accessToken {
                 bytes.task.cancel()
                 let retry = replacingBearerToken(in: request, with: accessToken)
-                let (bytes, response) = try await session.serverSentEventBytes(for: retry)
+                let (bytes, response) = try await sessionOwner.serverSentEventBytes(for: retry)
                 return try await ServerSentEvents(bytes: bytes, response: response, validStatusCode: validStatusCode)
             }
         }
@@ -288,14 +272,14 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// - returns: The open connection
     public func webSocket(request: URLRequest) async throws -> WebSocketConnection {
         do {
-            return try await session.openWebSocket(request)
+            return try await sessionOwner.openWebSocket(request)
         } catch let error as ApiError {
             guard case .invalidStatusCode(401, _) = error,
                   let failedAccessToken = bearerToken(from: request),
                   let accessToken = try await refreshAccessToken(after: failedAccessToken) else {
                 throw error
             }
-            return try await session.openWebSocket(replacingBearerToken(in: request, with: accessToken))
+            return try await sessionOwner.openWebSocket(replacingBearerToken(in: request, with: accessToken))
         }
     }
 
@@ -308,10 +292,26 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         }
     }
 
-    /// invalidate
+    /// Invalidates the session, which cancels all requests in progress. On Linux, event streams and
+    /// WebSocket connections that are already open stay open.
+    ///
+    /// Afterwards, every method that starts a request throws `ApiError.cancelled`. So does a request
+    /// that is waiting for a new access token.
     public func invalidate() {
-        session.invalidateAndCancel()
+        sessionOwner.invalidateAndCancel()
     }
+
+    #if canImport(Combine)
+        /// Creates a WebSocket task.
+        /// - throws: `ApiError.cancelled` when the service is invalidated.
+        func webSocketTask(with request: URLRequest) throws -> URLSessionWebSocketTask {
+            do {
+                return try sessionOwner.withSession { $0.webSocketTask(with: request) }
+            } catch {
+                throw error.asApiError
+            }
+        }
+    #endif
 
     private func executeWithRefresh(
         request: URLRequest,

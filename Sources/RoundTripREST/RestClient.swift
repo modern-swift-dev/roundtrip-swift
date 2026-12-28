@@ -124,7 +124,11 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
             keepAlive: WSSClient.KeepAliveConfig?
         ) throws -> WSSClient {
             let urlRequest = try request.buildRequest(baseUrl: nil, encoder: encoder)
-            let task = networkService.session.webSocketTask(with: urlRequest)
+            let task = if let service = networkService as? NetworkService {
+                try service.webSocketTask(with: urlRequest)
+            } else {
+                networkService.session.webSocketTask(with: urlRequest)
+            }
             return WSSClient(
                 task: task,
                 keepAlive: keepAlive ?? .init(enabled: true, delay: 30.0)

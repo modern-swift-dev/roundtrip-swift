@@ -267,7 +267,7 @@ public extension HttpClient {
     ///   is cancelled, or the error from request construction or the transfer.
     func webSocket(request: any URLRequestConvertible) async throws -> WebSocketConnection {
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-        return try await WebSocketConnection.open(request, on: currentSession())
+        return try await WebSocketConnection.open(request, on: sessionOwner)
     }
 }
 
@@ -276,22 +276,22 @@ package extension WebSocketConnection {
     /// Opens a connection on a session and waits for the server to accept the handshake.
     ///
     /// - parameter request: The request
-    /// - parameter session: The session that runs the WebSocket task
+    /// - parameter owner: The owner of the session that runs the WebSocket task
     /// - throws: `ApiError.invalidStatusCode` with the response headers for a status other than
     ///   `101`, `URLError.cancelled` when the calling task is cancelled, or the transfer error.
-    static func open(_ request: URLRequest, on session: URLSession) async throws -> WebSocketConnection {
+    static func open(_ request: URLRequest, on owner: SessionOwner) async throws -> WebSocketConnection {
         #if os(Linux)
-            try await WebSocketConnection(client: NIOWebSocketClient.connect(request, configuration: session.configuration))
+            try await WebSocketConnection(client: NIOWebSocketClient.connect(request, configuration: owner.withSession(\.configuration)))
         #else
-            try await openTask(request, on: session)
+            try await openTask(request, on: owner)
         #endif
     }
 }
 
 #if !os(Linux)
     private extension WebSocketConnection {
-        static func openTask(_ request: URLRequest, on session: URLSession) async throws -> WebSocketConnection {
-            let task = session.webSocketTask(with: request)
+        static func openTask(_ request: URLRequest, on owner: SessionOwner) async throws -> WebSocketConnection {
+            let task = try owner.withSession { $0.webSocketTask(with: request) }
             let handshake = WebSocketHandshake()
             task.delegate = handshake
 

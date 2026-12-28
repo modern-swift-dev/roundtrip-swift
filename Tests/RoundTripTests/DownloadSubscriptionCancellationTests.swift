@@ -17,7 +17,7 @@
             defer { session.invalidateAndCancel() }
             let url = try #require(URL(string: "https://example.com/download"))
             let subscription = URLSession.DownloadTaskSubscription(
-                subscriber: CanceledDownloadSubscriber(), session: session,
+                subscriber: CanceledDownloadSubscriber(), sessionOwner: SessionOwner(session),
                 request: URLRequest(url: url), destination: destination
             )
             subscription.request(.max(1))

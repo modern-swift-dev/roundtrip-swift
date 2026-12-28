@@ -2,7 +2,6 @@
     import Combine
 #endif
 import Foundation
-import Synchronization
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -19,12 +18,7 @@ import Synchronization
 ///
 public final class HttpClient: Sendable {
 
-    private struct State {
-        var session: URLSession
-        let configuration: URLSessionConfiguration
-    }
-
-    private let state: Mutex<State>
+    let sessionOwner: SessionOwner
 
     /// The operation queue
     private let operationQueue: OperationQueue
@@ -40,18 +34,12 @@ public final class HttpClient: Sendable {
         queue.maxConcurrentOperationCount = OperationQueue.defaultMaxConcurrentOperationCount
         operationQueue = queue
         let session = URLSession(configuration: configuration, delegate: HttpClientDelegate(), delegateQueue: queue)
-        state = Mutex(State(session: session, configuration: configuration))
+        sessionOwner = SessionOwner(session)
     }
 
     deinit {
         // A session retains its delegate until it is invalidated. Existing tasks still finish.
-        state.withLock { $0.session.finishTasksAndInvalidate() }
-    }
-
-    func currentSession() -> URLSession {
-        state.withLock { state in
-            state.session
-        }
+        sessionOwner.finishTasksAndInvalidate()
     }
 
     #if canImport(Combine)
@@ -60,13 +48,15 @@ public final class HttpClient: Sendable {
         ///   - request: The request used to create the WebSocket task.
         ///   - keepAlive: The optional keep-alive timer configuration.
         /// - Returns: A main-actor-isolated WebSocket client.
+        /// - Throws: `URLError.cancelled` when the client is invalidated, or the error from request
+        ///   construction.
         @available(*, deprecated, message: "Use webSocket(request:), which returns a WebSocketConnection.")
         @MainActor public func webSocketClient(
             request: any URLRequestConvertible,
             keepAlive: WSSClient.KeepAliveConfig = .init(enabled: false, delay: 30.0)
         ) throws -> WSSClient {
             let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-            let task = currentSession().webSocketTask(with: request)
+            let task = try sessionOwner.withSession { $0.webSocketTask(with: request) }
             return WSSClient(task: task, keepAlive: keepAlive)
         }
     #endif
@@ -79,7 +69,7 @@ public final class HttpClient: Sendable {
     public func execute(request: any URLRequestConvertible) async throws -> ApiResponse {
 
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-        let rawResponse: (Data, URLResponse) = try await currentSession().data(for: request)
+        let rawResponse = try await sessionOwner.data(for: request)
         return ApiResponse(data: rawResponse.0, response: rawResponse.1)
     }
 
@@ -94,8 +84,7 @@ public final class HttpClient: Sendable {
             do {
 
                 let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-                return currentSession()
-                    .dataTaskPublisher(for: request)
+                return DataTaskPublisher(request: request, sessionOwner: sessionOwner)
                     .map { tuple in
                         ApiResponse(data: tuple.data, response: tuple.response)
                     }
@@ -131,9 +120,10 @@ public final class HttpClient: Sendable {
             pendingUnitCount: Int64 = 1
         ) throws -> AnyPublisher<ApiResponse, ApiError> {
             do {
-                return try currentSession().downloadTaskPublisher(
-                    for: request,
+                return try URLSession.DownloadTaskPublisher(
+                    request: request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder()),
                     destination: destination,
+                    sessionOwner: sessionOwner,
                     progress: progress,
                     pendingUnitCount: pendingUnitCount
                 )
@@ -171,45 +161,39 @@ public final class HttpClient: Sendable {
     public func download(request: any URLRequestConvertible, to destination: URL, progress: Progress? = nil) async throws -> ApiResponse {
 
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-        let taskReference = URLSessionTaskReference()
-        let rawResponse: (URL, URLResponse) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let task = currentSession().downloadTask(with: request, completionHandler: { url, response, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
+        let response: URLResponse = try await sessionOwner.perform { session, continuation in
+            session.downloadTask(with: request) { url, response, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
 
-                    guard let url, let response = response as? HTTPURLResponse else {
-                        continuation.resume(throwing: URLError(.badServerResponse))
-                        return
-                    }
+                guard let url, let response = response as? HTTPURLResponse else {
+                    continuation.resume(throwing: URLError(.badServerResponse))
+                    return
+                }
 
-                    guard (200 ..< 300).contains(response.statusCode) else {
-                        continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode))
-                        return
-                    }
+                guard (200 ..< 300).contains(response.statusCode) else {
+                    continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode))
+                    return
+                }
 
+                do {
+                    try FileManager.default.moveItem(at: url, to: destination)
+                    continuation.resume(returning: response)
+                } catch {
                     do {
-                        try FileManager.default.moveItem(at: url, to: destination)
-                        continuation.resume(returning: (destination, response))
+                        try FileManager.default.removeItem(at: url)
                     } catch {
-                        do {
-                            try FileManager.default.removeItem(at: url)
-                        } catch {
-                            RoundTripSupport.log(error)
-                        }
-                        continuation.resume(throwing: error)
+                        RoundTripSupport.log(error)
                     }
-                })
-                taskReference.store(task)
-                progress?.addChild(task.progress, withPendingUnitCount: 1)
-                task.resume()
+                    continuation.resume(throwing: error)
+                }
             }
-        } onCancel: {
-            taskReference.cancel()
+        } onCreate: { task in
+            progress?.addChild(task.progress, withPendingUnitCount: 1)
         }
-        return ApiResponse(file: destination, response: rawResponse.1)
+        return ApiResponse(file: destination, response: response)
     }
 
     /// Execute upload task asynchronously
@@ -220,33 +204,15 @@ public final class HttpClient: Sendable {
     /// - throws: An error if request construction or transfer fails.
     public func upload(request: any URLRequestConvertible, data: Data, progress: Progress? = nil) async throws -> ApiResponse {
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-        let taskReference = URLSessionTaskReference()
-        let rawResponse: (Data, URLResponse) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let task = currentSession().uploadTask(with: request, from: data, completionHandler: { data, response, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
-
-                    if let data, let response {
-                        continuation.resume(returning: (data, response))
-                        return
-                    }
-
-                    continuation.resume(throwing: URLError(.unknown))
-                })
-
-                taskReference.store(task)
-                if let progress {
-                    progress.totalUnitCount += Int64(data.count)
-                    progress.addChild(task.progress, withPendingUnitCount: Int64(data.count))
-                }
-
-                task.resume()
+        let rawResponse: (Data, URLResponse) = try await sessionOwner.perform { session, continuation in
+            session.uploadTask(with: request, from: data) { data, response, error in
+                continuation.resume(with: SessionOwner.result(data, response, error))
             }
-        } onCancel: {
-            taskReference.cancel()
+        } onCreate: { task in
+            if let progress {
+                progress.totalUnitCount += Int64(data.count)
+                progress.addChild(task.progress, withPendingUnitCount: Int64(data.count))
+            }
         }
 
         return ApiResponse(data: rawResponse.0, response: rawResponse.1)
@@ -267,38 +233,7 @@ public final class HttpClient: Sendable {
         }
 
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-        let converted = requestBody.apply(request)
-        let source = requestBody.url
-        let taskReference = URLSessionTaskReference()
-        let rawResponse: (Data, URLResponse) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let task = currentSession().uploadTask(with: converted, fromFile: source, completionHandler: { data, response, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
-
-                    if let data, let response {
-                        continuation.resume(returning: (data, response))
-                        return
-                    }
-
-                    continuation.resume(throwing: URLError(.unknown))
-                })
-
-                taskReference.store(task)
-                if let progress, let size = RoundTripSupport.fileSize(at: source) {
-                    progress.totalUnitCount += size
-                    progress.addChild(task.progress, withPendingUnitCount: size)
-                }
-
-                task.resume()
-            }
-        } onCancel: {
-            taskReference.cancel()
-        }
-
-        return ApiResponse(data: rawResponse.0, response: rawResponse.1)
+        return try await upload(requestBody.apply(request), file: requestBody.url, progress: progress)
     }
 
     /// Execute upload task asynchronously
@@ -309,51 +244,29 @@ public final class HttpClient: Sendable {
     /// - throws: An error if request construction or transfer fails.
     public func fileUpload(request: any URLRequestConvertible, from source: URL, progress: Progress? = nil) async throws -> ApiResponse {
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
-        let taskReference = URLSessionTaskReference()
-        let rawResponse: (Data, URLResponse) = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let task = currentSession().uploadTask(with: request, fromFile: source, completionHandler: { data, response, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
+        return try await upload(request, file: source, progress: progress)
+    }
 
-                    if let data, let response {
-                        continuation.resume(returning: (data, response))
-                        return
-                    }
-
-                    continuation.resume(throwing: URLError(.unknown))
-                })
-
-                taskReference.store(task)
-                if let progress, let size = RoundTripSupport.fileSize(at: source) {
-                    progress.totalUnitCount += size
-                    progress.addChild(task.progress, withPendingUnitCount: size)
-                }
-
-                task.resume()
-            }
-        } onCancel: {
-            taskReference.cancel()
-        }
-
+    private func upload(_ request: URLRequest, file: URL, progress: Progress?) async throws -> ApiResponse {
+        let rawResponse = try await sessionOwner.upload(request, file: file, progress: progress)
         return ApiResponse(data: rawResponse.0, response: rawResponse.1)
     }
 
     // MARK: - Cancel
-    /// Invalidate session, and recreate it. Effectively cancelling all http requests
-    /// that are in progress
+    /// Invalidates the session, which cancels all requests in progress. On Linux, event streams and
+    /// WebSocket connections that are already open stay open.
+    ///
+    /// Afterwards, every method that starts a request throws `URLError.cancelled`, and the publishers
+    /// of this client fail with it, unless the client is recreated.
+    /// - parameter recreate: Whether to create a new session with the configuration of the client, so
+    ///   that the client can be used again. Publishers made earlier then use the new session.
     public func invalidate(recreate: Bool = false) {
-        state.withLock { state in
-            state.session.invalidateAndCancel()
-            if recreate {
-                state.session = URLSession(
-                    configuration: state.configuration,
-                    delegate: HttpClientDelegate(),
-                    delegateQueue: operationQueue
-                )
-            }
+        guard recreate else {
+            sessionOwner.invalidateAndCancel()
+            return
+        }
+        sessionOwner.invalidateAndCancel { [operationQueue] configuration in
+            URLSession(configuration: configuration, delegate: HttpClientDelegate(), delegateQueue: operationQueue)
         }
     }
 }

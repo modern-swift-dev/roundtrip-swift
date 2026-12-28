@@ -52,7 +52,7 @@
                 case .fileUpload:
                     return URLSession.FileUploadTaskSubscription(subscriber: MemoryTestSubscriber(), session: session, request: request, file: url)
                 case .download:
-                    return URLSession.DownloadTaskSubscription(subscriber: MemoryTestDownloadSubscriber(), session: session, request: request, destination: url)
+                    return URLSession.DownloadTaskSubscription(subscriber: MemoryTestDownloadSubscriber(), sessionOwner: SessionOwner(session), request: request, destination: url)
             }
         }
 

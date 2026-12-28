@@ -129,7 +129,7 @@ import Foundation
         }
     }
 
-    package extension URLSession {
+    package extension SessionOwner {
 
         /// Loads a request and returns once the response headers arrive, with the body still loading.
         ///
@@ -140,6 +140,7 @@ import Foundation
         func responseBodyBytes(for request: URLRequest) async throws -> (ResponseBodyBytes, URLResponse) {
             let (chunks, chunksContinuation) = AsyncThrowingStream.makeStream(of: Data.self)
             let delegate = ResponseBodyDelegate(chunks: chunksContinuation)
+            let configuration = try withSession(\.configuration)
             let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
             let task = session.dataTask(with: request)
             chunksContinuation.onTermination = { termination in
@@ -165,11 +166,13 @@ import Foundation
     /// The bytes of a response body, delivered as they arrive.
     package typealias ResponseBodyBytes = URLSession.AsyncBytes
 
-    package extension URLSession {
+    package extension SessionOwner {
 
         /// Loads a request and returns once the response headers arrive, with the body still loading.
         func responseBodyBytes(for request: URLRequest) async throws -> (ResponseBodyBytes, URLResponse) {
-            try await bytes(for: request)
+            try await withSession { session, delegate in
+                try await session.bytes(for: request, delegate: delegate)
+            }
         }
     }
 #endif

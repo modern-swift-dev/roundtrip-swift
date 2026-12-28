@@ -95,14 +95,14 @@ public protocol NetworkServiceProtocol: Sendable {
     /// Cancels all ongoing network operations
     func cancelAll()
 
-    /// Invalidates the session and cancels ongoing operations
+    /// Invalidates the session and cancels ongoing operations. Later operations throw `ApiError.cancelled`.
     func invalidate()
 }
 
 public extension NetworkServiceProtocol {
     /// Opens a server-sent events stream on ``session`` without access-token refresh.
     func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
-        let (bytes, response) = try await session.serverSentEventBytes(for: request)
+        let (bytes, response) = try await SessionOwner(session).serverSentEventBytes(for: request)
         return try await ServerSentEvents(
             bytes: bytes,
             response: response,
@@ -114,11 +114,11 @@ public extension NetworkServiceProtocol {
 public extension NetworkServiceProtocol {
     /// Opens a WebSocket connection on ``session`` without access-token refresh.
     func webSocket(request: URLRequest) async throws -> WebSocketConnection {
-        try await session.openWebSocket(request)
+        try await SessionOwner(session).openWebSocket(request)
     }
 }
 
-extension URLSession {
+extension SessionOwner {
     /// Opens a WebSocket connection, mapping transfer errors to `ApiError`.
     func openWebSocket(_ request: URLRequest) async throws -> WebSocketConnection {
         do {
