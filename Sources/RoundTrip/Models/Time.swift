@@ -111,16 +111,23 @@ extension Time: Comparable {
 // MARK: - Codable
 extension Time: Codable {
 
-    /// Initializer for Codable
+    /// Decodes a time of day written as `HH:mm:ss` on the 24-hour clock, such as `14:30:00`.
+    ///
+    /// A fraction of a second, such as `14:30:00.123456`, is accepted and ignored. So are another
+    /// separator and a missing leading zero, as in `2.3.4`.
+    ///
+    /// - throws: `DecodingError.dataCorrupted` for text that is not a time.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
-        let value = try container.decode(String.self)
+        let text = try container.decode(String.self)
 
-        guard let value = RoundTripSupport.isoTimeFormatter.date(from: value) else {
-            throw CocoaError(.coderInvalidValue)
+        // Some encoders, such as Python's, write the fraction only when it is not zero.
+        let wholeSeconds = text.replacing(/(:\d{1,2}:\d{1,2})\.\d+$/) { $0.output.1 }
+        guard let date = RoundTripSupport.isoTimeFormatter.date(from: wholeSeconds) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Expected a time as HH:mm:ss, got \"\(text)\"")
         }
 
-        let components = RoundTripSupport.posixCalendar.dateComponents([.hour, .minute, .second], from: value)
+        let components = RoundTripSupport.posixCalendar.dateComponents([.hour, .minute, .second], from: date)
         hours = UInt(components.hour ?? 0)
         minutes = UInt(components.minute ?? 0)
         seconds = UInt(components.second ?? 0)

@@ -6,10 +6,21 @@ public extension JSONEncoder.DateEncodingStrategy {
     ///
     /// Use it when a timestamp must keep its fraction, for example a cursor or an `updated_at` value
     /// that the server compares. `.iso8601`, the default of the clients, writes whole seconds.
+    ///
+    /// The supported range goes from `Date.distantPast` to the end of the year 9999. Encoding a date
+    /// outside it throws `EncodingError.invalidValue`.
     static var iso8601WithMilliseconds: Self {
         .custom { date, encoder in
             // Rounded first: formatting a `Double` can turn `.123` into `.122`.
-            let milliseconds = Int64((date.timeIntervalSince1970 * 1000).rounded())
+            let rounded = (date.timeIntervalSince1970 * 1000).rounded()
+            // 253,402,300,800 is the start of the year 10000, whose text has five digits for the year.
+            guard rounded >= Date.distantPast.timeIntervalSince1970 * 1000, rounded < 253_402_300_800_000 else {
+                throw EncodingError.invalidValue(
+                    date,
+                    .init(codingPath: encoder.codingPath, debugDescription: "The date is outside the range from Date.distantPast to the year 9999.")
+                )
+            }
+            let milliseconds = Int64(rounded)
             let (seconds, remainder) = milliseconds.quotientAndRemainder(dividingBy: 1000)
             let fraction = remainder < 0 ? remainder + 1000 : remainder
             let wholeSeconds = Date(timeIntervalSince1970: TimeInterval(remainder < 0 ? seconds - 1 : seconds))

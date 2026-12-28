@@ -37,6 +37,10 @@ let encoder = JSONEncoder()
 encoder.dateEncodingStrategy = .iso8601WithMilliseconds
 ```
 
+`.iso8601WithMilliseconds` throws `EncodingError.invalidValue` for a date before `Date.distantPast` or after the year 9999.
+
+`Time` reads `HH:mm:ss` and ignores a fraction of a second. `TimelessDate` reads `yyyy-MM-dd`. Both accept another separator, and throw a `DecodingError` with the coding path and the value for text that is not a time or date. `UnixTimestamp` rounds a `Date` to the nearest millisecond, and `Distance` gives `nil` for text that is not a finite number.
+
 If you pass your own `JSONDecoder`, `.iso8601WithOptionalFraction` reads both forms on every platform version.
 
 ## Observing errors

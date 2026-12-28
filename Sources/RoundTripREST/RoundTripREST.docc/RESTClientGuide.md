@@ -58,7 +58,7 @@ If an API redirects to another server that needs a credential, call that server 
 
 ## Localized data
 
-``LocalizedData`` is an object whose `values` holds the values by language code, such as `{"values": {"en": "Hello", "fr": "Bonjour"}}`.
+``LocalizedData`` is an object whose `values` holds the values by language code, such as `{"values": {"en": "Hello", "fr": "Bonjour"}}`. Codes that differ only in case, such as `en` and `EN`, name the same value.
 
 ## WebSocket events
 

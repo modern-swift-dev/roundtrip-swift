@@ -84,17 +84,19 @@ public extension TimelessDate {
 // MARK: - Codable
 extension TimelessDate: Codable {
 
-    /// Initializer for Codable
+    /// Decodes a date written as `yyyy-MM-dd`. Another separator, as in `2026/03/08`, is accepted.
+    ///
+    /// - throws: `DecodingError.dataCorrupted` for text that is not a date.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
-        let value = try container.decode(String.self)
+        let text = try container.decode(String.self)
 
-        guard let value = RoundTripSupport.isoDateFormatter.date(from: value) else {
-            throw CocoaError(.coderInvalidValue)
+        guard let date = RoundTripSupport.isoDateFormatter.date(from: text) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Expected a date as yyyy-MM-dd, got \"\(text)\"")
         }
 
         let calendar = RoundTripSupport.posixCalendar
-        let components = calendar.dateComponents([.year, .month, .day], from: value)
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         year = UInt(components.year ?? 1)
         month = UInt(components.month ?? 1)
         day = UInt(components.day ?? 1)
@@ -163,9 +165,8 @@ public extension TimelessDate {
     /// - parameter timeZone: The time zone of the date and times.
     /// - parameter disallowFutureInterval: Moves the interval back by one day when it starts after
     ///   the current time.
-    /// - returns: The interval, or `nil` when the calendar cannot make the dates.
-    /// - warning: A start time that a daylight saving change skips moves forward. When that puts it
-    ///   after the end, creating the `DateInterval` traps.
+    /// - returns: The interval, or `nil` when the calendar cannot make the dates. It is also `nil` when
+    ///   a daylight saving change skips the start time, which moves it forward, past the end.
     func interval(
         start: Time,
         end: Time,
@@ -200,7 +201,8 @@ public extension TimelessDate {
             endComponents.day = (endComponents.day ?? 0) - 1
         }
 
-        guard let startDate = startComponents.date, let endDate = endComponents.date else {
+        // `DateInterval` traps when its end is before its start.
+        guard let startDate = startComponents.date, let endDate = endComponents.date, startDate <= endDate else {
             return nil
         }
         return .init(start: startDate, end: endDate)

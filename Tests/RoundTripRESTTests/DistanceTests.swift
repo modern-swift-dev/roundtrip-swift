@@ -30,6 +30,17 @@ import Testing
         #expect(try JSONDecoder().decode(Distance.self, from: data).value == nil)
     }
 
+    @Test(arguments: ["nan", "NaN", "inf", "-inf", "infinity", "1e400"])
+    func `decode from text that is not a finite number`(text: String) throws {
+        let data = try JSONEncoder().encode([text])
+        #expect(try JSONDecoder().decode([Distance].self, from: data).first?.value == nil)
+
+        // Such a decoder turns these strings into numbers.
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        #expect(try decoder.decode([Distance].self, from: data).first?.value == nil)
+    }
+
     @Test func `decode from null`() throws {
         let data = try #require("null".data(using: .utf8))
         #expect(try JSONDecoder().decode(Distance.self, from: data).value == nil)

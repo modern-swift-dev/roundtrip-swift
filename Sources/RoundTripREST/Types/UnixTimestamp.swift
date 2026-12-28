@@ -16,9 +16,13 @@ public struct UnixTimestamp: Codable, Sendable {
         self.value = value
     }
 
-    /// Creates a timestamp from a date.
+    /// Creates a timestamp from a date, rounded to the nearest millisecond.
+    ///
+    /// A date too far in the past or future for ``value`` gives `Int64.min` or `Int64.max`, and a date
+    /// that is not a number gives `0`.
     public init(value: Date) {
-        self.value = Int64(value.timeIntervalSince1970 * 1000.0)
+        let milliseconds = (value.timeIntervalSince1970 * 1000).rounded()
+        self.value = Int64(exactly: milliseconds) ?? (milliseconds > 0 ? .max : milliseconds < 0 ? .min : 0)
     }
 
     /// Decodes an integer number of milliseconds since 1970.
