@@ -34,6 +34,10 @@ Once open, the connection behaves as RoundTrip's WebSockets article describes:
 - Incoming messages over 1 MiB make iteration throw `POSIXError(.EMSGSIZE)` and close the connection with `messageTooBig`.
 - The client does not reconnect.
 
+## Lifetime
+
+On Apple platforms, releasing the ``RestClient`` or its ``NetworkService`` ends the open WebSockets and event streams with `URLError.cancelled`. A connection does not keep its client alive, so keep the client for as long as you use the connection. On Linux the connection goes on, but keep the client there, too: Foundation can abort the process when a client is released after an HTTPS call.
+
 ## Custom network services
 
 ``NetworkServiceProtocol`` provides a default ``NetworkServiceProtocol/webSocket(request:)`` that opens the connection on the conformer's `session` without refreshing access tokens. Implement the method to add your own refresh or retry behavior.

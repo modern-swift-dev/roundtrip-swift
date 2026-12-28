@@ -2,7 +2,7 @@
 
 [Documentation index](<doc:RoundTrip>)
 
-Open a `text/event-stream` response with ``HttpClient/serverSentEvents(request:)``. The method returns once the response headers arrive. Iterate the result to receive each ``ServerSentEvent`` as the server sends it.
+Open a `text/event-stream` response with ``HttpClient/serverSentEvents(request:)``. Iterate the result to receive each ``ServerSentEvent`` as the server sends it.
 
 ```swift
 let client = HttpClient()
@@ -18,6 +18,18 @@ The client sends `Accept: text/event-stream`. It throws `ApiError.invalidStatusC
 
 Iteration ends when the server closes the stream. Cancelling the iterating task closes the connection.
 
+## Opening and silence
+
+On Apple platforms the call returns when the first byte of the body arrives, not when the headers do. A server should therefore send a comment line, such as `: ok`, at once. On Linux the call returns with the headers.
+
+By default, a stream that receives no data for 60 seconds fails with `URLError.timedOut`. Set `timeoutInterval` on the `URLRequest` to change that, or let the server send a comment line regularly. The request never uses the local cache, so every stream reaches the server.
+
+## Lifetime
+
+A stream goes on when you release its ``HttpClient``. It ends when you cancel the iterating task or release the stream. The streams of a `RestClient` or `NetworkService` end with their client on Apple platforms, so keep that client for as long as you read.
+
+## Resuming a stream
+
 The client does not reconnect. To resume a stream, open a new one and send the last received ``ServerSentEvent/id`` in a `Last-Event-ID` header. ``ServerSentEvent/retry`` holds the reconnection delay the server last requested, if any.
 
 ```swift
@@ -27,6 +39,12 @@ if let id = lastEvent.id {
 }
 let resumed = try await client.serverSentEvents(request: resume)
 ```
+
+Three details matter when you resume:
+
+- ``ServerSentEvent/id`` is `nil` until the stream you are reading sets an ID, even when the request sent one. Keep the ID you had when an event reports `nil`.
+- An ID or a retry time that the server sends without data is only visible on the next event that has data.
+- On Apple platforms, `URLSession` cuts a header value at its first character outside Latin-1. Use IDs made of ASCII characters.
 
 ## Linux
 

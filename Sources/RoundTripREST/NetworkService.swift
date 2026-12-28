@@ -237,7 +237,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     ///
     /// A `401` response to a request with a `Bearer` token refreshes the token once through the
     /// configured ``AccessTokenRefresher`` and retries with the new token, as ``execute(request:)``
-    /// does. The method returns once success headers arrive.
+    /// does. The method returns once a successful response starts to arrive.
     /// - parameter request: The URL Request
     /// - parameter validStatusCode: HTTP status codes considered valid for this request
     /// - returns: The events of the response body

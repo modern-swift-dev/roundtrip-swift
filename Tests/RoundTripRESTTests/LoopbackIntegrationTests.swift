@@ -261,6 +261,27 @@
             }
         }
 
+        @Test func `a resumed stream reaches the server despite caching headers`() async throws {
+            let lastEventIDs = Mutex<[String?]>([])
+            let server = try LoopbackServer.start { request, connection in
+                lastEventIDs.withLock { $0.append(request.header("Last-Event-ID")) }
+                try connection.respond(
+                    status: 200,
+                    headers: ["Content-Type": "text/event-stream", "Cache-Control": "max-age=600"],
+                    body: Data("data: one\n\n".utf8)
+                )
+            }
+            defer { server.stop() }
+            let client = client(server)
+
+            for id in ["1", "2", "3"] {
+                let request = LoopbackRequestSpec(path: "/events", headers: ["Last-Event-ID": id])
+                for try await _ in try await client.serverSentEvents(request: request, validStatusCode: [200]) {}
+            }
+
+            #expect(lastEventIDs.withLock(\.self) == ["1", "2", "3"])
+        }
+
         // MARK: WebSocket
 
         /// A chat exchange as a generated message channel runs it: JSON text frames both ways, then

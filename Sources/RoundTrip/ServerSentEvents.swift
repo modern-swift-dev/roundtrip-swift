@@ -183,8 +183,9 @@ public extension HttpClient {
 
     /// Opens a server-sent events stream.
     ///
-    /// The request is sent with an `Accept: text/event-stream` header. The method returns once
-    /// the response headers arrive; iterate the result to receive events.
+    /// The request is sent with an `Accept: text/event-stream` header, and never uses the local cache.
+    /// On Apple platforms the method returns when the first byte of the body arrives, on Linux with the
+    /// response headers. Iterate the result to receive events.
     ///
     /// The client does not reconnect when the stream ends. To resume, open a new stream and send
     /// the last received ``ServerSentEvent/id`` in a `Last-Event-ID` header.
@@ -197,6 +198,8 @@ public extension HttpClient {
     func serverSentEvents(request: any URLRequestConvertible) async throws -> ServerSentEvents {
         var request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
         request.setValue(ServerSentEvents.mimeType, forHTTPHeaderField: "Accept")
+        // A cached response would repeat old events.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
 
         let (bytes, response) = try await sessionOwner.responseBodyBytes(for: request)
         return try await ServerSentEvents(

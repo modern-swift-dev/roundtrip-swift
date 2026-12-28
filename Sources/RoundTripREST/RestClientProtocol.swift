@@ -156,7 +156,7 @@ public protocol RestClientProtocol: Sendable {
     /// Opens a server-sent events stream
     ///
     /// The request is sent with an `Accept: text/event-stream` header. The method returns once
-    /// success headers arrive; iterate the result to receive events.
+    /// a successful response starts to arrive; iterate the result to receive events.
     /// - Parameters:
     ///   - request: The request specification
     ///   - validStatusCode: HTTP status codes considered valid for this request

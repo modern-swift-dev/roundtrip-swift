@@ -192,7 +192,7 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     /// The request gets the base URL and default headers, and an `Accept: text/event-stream`
     /// header. It runs on the network service, so ``NetworkService`` applies its server trust
     /// policy and refreshes an expired access token once on `401`. The method returns once
-    /// success headers arrive; iterate the result to receive events.
+    /// a successful response starts to arrive; iterate the result to receive events.
     ///
     /// The client does not reconnect when the stream ends. To resume, open a new stream with
     /// the last received `ServerSentEvent.id` in a `Last-Event-ID` header.

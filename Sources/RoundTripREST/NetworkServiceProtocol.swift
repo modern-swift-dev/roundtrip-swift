@@ -70,7 +70,7 @@ public protocol NetworkServiceProtocol: Sendable {
 
     /// Opens a server-sent events stream
     ///
-    /// The method returns once success headers arrive. Iterate the result to receive events.
+    /// The method returns once a successful response starts to arrive. Iterate the result to receive events.
     /// A default implementation sends the request on ``session`` without access-token refresh.
     /// - Parameters:
     ///   - request: The URLRequest to send
@@ -130,6 +130,9 @@ extension SessionOwner {
 
     /// Starts a streaming request, mapping transfer errors to `ApiError`.
     func serverSentEventBytes(for request: URLRequest) async throws -> (ResponseBodyBytes, URLResponse) {
+        var request = request
+        // A cached response would repeat old events.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             return try await responseBodyBytes(for: request)
         } catch {

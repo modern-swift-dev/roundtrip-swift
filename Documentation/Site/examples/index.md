@@ -109,7 +109,7 @@ On Apple platforms, use `BackgroundHttpClient` for transfers that continue while
 
 ## Stream server-sent events
 
-The method returns when the response headers arrive. The loop ends when the server closes the stream. The client does not reconnect.
+The method returns when the response starts to arrive. The loop ends when the server closes the stream. The client does not reconnect.
 
 ```swift
 let events = try await client.serverSentEvents(request: URL(string: "https://example.com/updates")!)
