@@ -105,14 +105,17 @@ public final class HttpClient: Sendable {
         /// Downloads a file as a publisher that emits one ``ApiResponse``, whose `file` is
         /// `destination`.
         ///
-        /// The status code is not checked, so the body of an error response is saved too.
+        /// A status outside `200..<300` fails with `ApiError.invalidStatusCode`, which holds the
+        /// response without its body. Nothing is saved at `destination`, so `retry` can download the
+        /// file again.
         /// - parameter request: The request
         /// - parameter destination: Where to move the file. The download fails when a file is
         ///   already there.
         /// - parameter progress: The parent of the task's progress
         /// - parameter pendingUnitCount: The units of `progress` that this download takes
-        /// - returns: The publisher. Transfer and file errors arrive as `ApiError.unknown`, and a
-        ///   request that cannot be built as `ApiError.requestEncodingFailed`.
+        /// - returns: The publisher. A rejected status arrives as `ApiError.invalidStatusCode`, transfer
+        ///   and file errors as `ApiError.unknown`, and a request that cannot be built as
+        ///   `ApiError.requestEncodingFailed`.
         public func download(
             request: any URLRequestConvertible,
             destination: URL,
@@ -124,6 +127,7 @@ public final class HttpClient: Sendable {
                     request: request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder()),
                     destination: destination,
                     sessionOwner: sessionOwner,
+                    rejectsErrorStatus: true,
                     progress: progress,
                     pendingUnitCount: pendingUnitCount
                 )
@@ -131,7 +135,7 @@ public final class HttpClient: Sendable {
                     ApiResponse(file: tuple.url, response: tuple.response)
                 }
                 .mapError { original in
-                    ApiError.unknown(original)
+                    original as? ApiError ?? ApiError.unknown(original)
                 }
                 .handleEvents(receiveCompletion: { [self] in
                     logFailure($0)

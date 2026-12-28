@@ -14,6 +14,20 @@ let response = try await HttpClient().download(request: request, to: destination
 try response.checkForStatusCodeValidity(validStatusCode: [200])
 ```
 
+On Apple platforms, `download(request:destination:progress:pendingUnitCount:)` returns a Combine publisher. A status outside 200 to 299 fails with `ApiError.invalidStatusCode`, which holds the status and headers of the response. The body of a rejected response is discarded and nothing is saved at the destination, so `retry` can download the file again:
+
+```swift
+let cancellable = try HttpClient().download(request: request, destination: destination)
+    .retry(3)
+    .sink { completion in
+        print(completion)
+    } receiveValue: { response in
+        print(response.file?.path ?? "")
+    }
+```
+
+A file that is already at the destination makes the download fail, and is not changed. `URLSession.downloadTaskPublisher(for:destination:progress:pendingUnitCount:)` does not check the status, and saves the body of an error response too.
+
 Use ``BackgroundHttpClient`` when an Apple app needs system-managed background transfers. Set its `completionHandler` from the application's background-session event callback, and observe `finishedTask`, `finishedUpload` and `failedTask` on the main actor.
 
 A transfer succeeds with a status from 200 to 299. Any other status, a transport error or a cancellation sets `failedTask` instead, with the reason as an ``ApiError``. The body of a failed download is discarded.
