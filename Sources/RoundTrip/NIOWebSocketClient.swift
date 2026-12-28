@@ -20,8 +20,11 @@
         /// The largest message the client receives, the same as `URLSessionWebSocketTask`.
         private static let maximumMessageSize = 1 << 20
 
-        /// How long a local close waits for the server's close frame before closing the connection.
-        private static let closeTimeout = TimeAmount.seconds(5)
+        /// The most fragments a message can have. Empty fragments don't count toward the size, but take memory.
+        private static let maximumFragmentCount = 1 << 14
+
+        /// How long a close waits for the server, which may not answer or not read, before closing the connection.
+        fileprivate static let closeTimeout = TimeAmount.seconds(5)
 
         private static let tlsContext = Result { try NIOSSLContext(configuration: .makeClientConfiguration()) }
 
@@ -251,9 +254,10 @@
                 channel.eventLoop.makeCompletedFuture {
                     try checkSubprotocol(of: response, offered: head.headers)
                     try channel.pipeline.syncOperations.addHandlers(
+                        FrameValidator(),
                         NIOWebSocketFrameAggregator(
                             minNonFinalFragmentSize: 0,
-                            maxAccumulatedFrameCount: .max,
+                            maxAccumulatedFrameCount: maximumFragmentCount,
                             maxAccumulatedFrameSize: maximumMessageSize
                         ),
                         FrameHandler(inbox: inbox)
@@ -688,6 +692,35 @@
         }
     }
 
+    /// A frame that breaks a rule of RFC 6455 that SwiftNIO does not check.
+    private struct InvalidFrameError: Error {
+        let closeCode: WebSocketErrorCode
+    }
+
+    /// Rejects masked frames, reserved bits and reserved opcodes. The client negotiates no extension that uses them.
+    private final class FrameValidator: ChannelInboundHandler {
+        typealias InboundIn = WebSocketFrame
+        typealias InboundOut = WebSocketFrame
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            let frame = unwrapInboundIn(data)
+            let isKnown = switch frame.opcode {
+                case .binary,
+                     .connectionClose,
+                     .continuation,
+                     .ping,
+                     .pong,
+                     .text: true
+                default: false
+            }
+            guard isKnown, frame.maskKey == nil, !frame.rsv1, !frame.rsv2, !frame.rsv3 else {
+                context.fireErrorCaught(InvalidFrameError(closeCode: .protocolError))
+                return
+            }
+            context.fireChannelRead(data)
+        }
+    }
+
     /// Delivers the messages, answers pings and close frames, and reports failures.
     private final class FrameHandler: ChannelDuplexHandler, RemovableChannelHandler {
         typealias InboundIn = WebSocketFrame
@@ -695,6 +728,9 @@
         typealias OutboundOut = WebSocketFrame
 
         private let inbox: Inbox
+
+        /// Whether the client sent its last frame. It then ignores what the server still sends.
+        private var isClosing = false
 
         init(inbox: Inbox) {
             self.inbox = inbox
@@ -707,12 +743,19 @@
         }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            guard !isClosing else {
+                return
+            }
             let frame = unwrapInboundIn(data)
             switch frame.opcode {
                 case .text:
-                    inbox.deliver(.text(String(buffer: frame.unmaskedData)))
+                    guard let text = String(validating: frame.data.readableBytesView, as: UTF8.self) else {
+                        errorCaught(context: context, error: InvalidFrameError(closeCode: .dataInconsistentWithMessage))
+                        return
+                    }
+                    inbox.deliver(.text(text))
                 case .binary:
-                    inbox.deliver(.data(Data(frame.unmaskedData.readableBytesView)))
+                    inbox.deliver(.data(Data(frame.data.readableBytesView)))
                 case .ping:
                     let pong = WebSocketFrame(fin: true, opcode: .pong, maskKey: .random(), data: frame.unmaskedData)
                     context.writeAndFlush(wrapOutboundOut(pong), promise: nil)
@@ -727,12 +770,19 @@
         }
 
         func errorCaught(context: ChannelHandlerContext, error: any Error) {
+            guard !isClosing else {
+                return
+            }
             // Record the error first: closing the channel reports a lost connection.
             switch error {
                 case NIOWebSocketError.invalidFrameLength,
-                     NIOWebSocketFrameAggregator.Error.accumulatedFrameSizeIsTooLarge:
+                     NIOWebSocketFrameAggregator.Error.accumulatedFrameSizeIsTooLarge,
+                     NIOWebSocketFrameAggregator.Error.tooManyFragments:
                     inbox.fail(POSIXError(.EMSGSIZE))
                     sendCloseAndClose(code: .messageTooLarge, context: context)
+                case let error as InvalidFrameError:
+                    inbox.fail(URLError(.badServerResponse))
+                    sendCloseAndClose(code: error.closeCode, context: context)
                 case is NIOWebSocketError,
                      is NIOWebSocketFrameAggregator.Error:
                     inbox.fail(URLError(.badServerResponse))
@@ -764,6 +814,7 @@
             } ?? .noStatusReceived
 
             guard inbox.receiveClose(code: closeCode, reason: reason) else {
+                isClosing = true
                 context.close(promise: nil)
                 return
             }
@@ -771,17 +822,26 @@
             if let code {
                 answer.writeInteger(code)
             }
-            let frame = WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: answer)
-            context.writeAndFlush(wrapOutboundOut(frame)).whenComplete { [channel = context.channel] _ in
-                channel.close(promise: nil)
-            }
+            sendCloseAndClose(payload: answer, context: context)
         }
 
         private func sendCloseAndClose(code: WebSocketErrorCode, context: ChannelHandlerContext) {
             var data = ByteBuffer()
             data.write(webSocketErrorCode: code)
-            let frame = WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: data)
-            context.writeAndFlush(wrapOutboundOut(frame)).whenComplete { [channel = context.channel] _ in
+            sendCloseAndClose(payload: data, context: context)
+        }
+
+        /// Sends a close frame and closes the connection, which fails the messages that are still waiting.
+        private func sendCloseAndClose(payload: ByteBuffer, context: ChannelHandlerContext) {
+            isClosing = true
+            let channel = context.channel
+            // A server that does not read never takes the frame.
+            let timer = context.eventLoop.scheduleTask(in: NIOWebSocketClient.closeTimeout) {
+                channel.close(promise: nil)
+            }
+            let frame = WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: payload)
+            context.writeAndFlush(wrapOutboundOut(frame)).whenComplete { _ in
+                timer.cancel()
                 channel.close(promise: nil)
             }
         }

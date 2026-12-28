@@ -28,7 +28,7 @@ To offer subprotocols, set the `Sec-WebSocket-Protocol` header of the request, f
 
 ## Closing
 
-Iteration ends when either side closes the connection with a close frame. Every message the server sends before its close frame arrives before iteration ends, even when the server closes right after sending. Iteration throws when the connection fails without a close frame.
+Iteration ends when either side closes the connection with a close frame. Every message the server sends before its close frame arrives before iteration ends, even when the server closes right after sending. Iteration throws when the connection fails without a close frame. It also throws when the server breaks the protocol, for example with a masked frame or text that is not valid UTF-8, and the client then closes the connection with `protocolError` (`1002`).
 
 Once iteration ends, ``WebSocketConnection/closeCode`` and ``WebSocketConnection/closeReason`` hold the code and reason of the close frame, so you can tell a normal close from any other. After a local close, they hold the code and reason you passed.
 
@@ -75,6 +75,8 @@ On Linux, ``WebSocketConnection`` runs on SwiftNIO instead of `URLSession`, with
 - The client always sends its close frame.
 - The handshake does not follow redirects. A redirect throws `ApiError.invalidStatusCode` with the response headers, like any other status than `101`.
 - The client sets the headers that control the handshake itself, and replaces your values: `Host`, `Connection`, `Upgrade`, `Content-Length`, `Transfer-Encoding`, and the `Sec-WebSocket-` headers other than `Sec-WebSocket-Protocol`.
+- Text that is not valid UTF-8 closes the connection with `invalidFramePayloadData` (`1007`) instead of `protocolError`.
+- A message can have up to 16,384 fragments. One with more fragments counts as too big.
 - A request timeout of 60 seconds, the default of `URLRequest`, counts as not set.
 - From the session configuration, the client applies `httpAdditionalHeaders` and `timeoutIntervalForRequest` only. It ignores proxies, cookies and the session delegate, and TLS validates the server against the system's trust store.
 - `URLSessionWebSocketTask.CloseCode` is a closed enumeration on Linux, so ``WebSocketConnection/closeCode`` reports a code it does not name, such as `1012` to `1014` or an application code from 4000 to 4999, as `unsupportedData`.

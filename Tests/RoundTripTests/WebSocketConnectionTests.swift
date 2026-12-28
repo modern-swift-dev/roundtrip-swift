@@ -369,19 +369,7 @@
                 server.stop()
             }
             let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
-            let sent = Mutex(0)
-            let sending = Task {
-                while true {
-                    try await socket.send(.data(Data(count: 1 << 20)))
-                    sent.withLock { $0 += 1 }
-                }
-            }
-            // Wait until sending makes no more progress.
-            var previous = -1
-            while previous != sent.withLock({ $0 }) {
-                previous = sent.withLock { $0 }
-                try await Task.sleep(for: .milliseconds(300))
-            }
+            let sending = try await blockedSend(on: socket)
 
             sending.cancel()
 
@@ -759,6 +747,147 @@
                 #expect(endpoint.hostHeader == hostHeader)
             }
         #endif
+
+        /// Each case is what the server sends between a valid message and another one.
+        @Test(arguments: [
+            ("invalid UTF-8", [0x81, 0x02, 0xC3, 0x28], .invalidFramePayloadData),
+            ("invalid UTF-8 in fragments", [0x01, 0x01, 0xC3, 0x80, 0x01, 0x28], .invalidFramePayloadData),
+            ("masked frame", [0x81, 0x81, 1, 2, 3, 4, 0x60], .protocolError),
+            ("first reserved bit", [0xC1, 0x01, 0x61], .protocolError),
+            ("second reserved bit", [0xA1, 0x01, 0x61], .protocolError),
+            ("third reserved bit in a ping", [0x99, 0x00], .protocolError),
+            ("reserved data opcode", [0x83, 0x00], .protocolError),
+            ("reserved control opcode", [0x8B, 0x00], .protocolError),
+            ("stray continuation", [0x80, 0x01, 0x61], .protocolError),
+            ("stray continuation that is not final", [0x00, 0x01, 0x61], .protocolError),
+            ("message inside a fragmented message", [0x01, 0x01, 0x61, 0x81, 0x01, 0x62], .protocolError)
+        ] as [(String, [UInt8], URLSessionWebSocketTask.CloseCode)])
+        func `invalid frame closes connection`(name _: String, frame: [UInt8], code: URLSessionWebSocketTask.CloseCode) async throws {
+            let (closes, continuation) = AsyncStream<UInt16?>.makeStream()
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request, greeting: "valid")
+                try connection.write(Data(frame + [0x81, 0x04] + Array("late".utf8)))
+                try continuation.yield(connection.readFrame()?.closeCode)
+            }
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+
+            var received: [WebSocketConnection.Message] = []
+            await #expect(throws: (any Error).self) {
+                for try await message in socket {
+                    received.append(message)
+                }
+            }
+
+            #expect(received == [.text("valid")])
+            var iterator = closes.makeAsyncIterator()
+            let sent = await iterator.next().flatMap(\.self)
+            #if os(Linux)
+                #expect(sent.map(Int.init) == code.rawValue)
+            #else
+                // `URLSessionWebSocketTask` does not always send its close frame, and uses 1002 for invalid UTF-8 too.
+                #expect(sent == nil || sent == 1002)
+            #endif
+            await expectSendingFails(on: socket)
+        }
+
+        @Test func `receives fragmented messages with pings between fragments`() async throws {
+            let (pongs, continuation) = AsyncStream<Data?>.makeStream()
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                // "é" is split between the fragments.
+                try connection.write(Data([0x01, 0x02, 0x68, 0xC3]))
+                try connection.writeFrame(.ping, payload: Data("1".utf8))
+                try connection.write(Data([0x00, 0x00, 0x00, 0x01, 0xA9]))
+                try connection.writeFrame(.ping, payload: Data("2".utf8))
+                try connection.write(Data([0x80, 0x01, 0x21]))
+                try connection.write(Data([0x02, 0x01, 0x01, 0x80, 0x01, 0x02]))
+                try continuation.yield(connection.readFrame()?.payload)
+                try continuation.yield(connection.readFrame()?.payload)
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+            defer { socket.close() }
+
+            var iterator = socket.makeAsyncIterator()
+            #expect(try await iterator.next() == .text("hé!"))
+            #expect(try await iterator.next() == .data(Data([1, 2])))
+            var answers = pongs.makeAsyncIterator()
+            #expect(await answers.next() == Data("1".utf8))
+            #expect(await answers.next() == Data("2".utf8))
+        }
+
+        #if os(Linux)
+            @Test func `limits number of fragments in message`() async throws {
+                let (closes, continuation) = AsyncStream<UInt16?>.makeStream()
+                let server = try LoopbackServer.start { request, connection in
+                    let fragments = Data([0x01, 0x00] + (1 ..< 16383).flatMap { _ in [0x00, 0x00] as [UInt8] })
+                    try connection.acceptWebSocket(request)
+                    try connection.write(fragments + Data([0x80, 0x01, 0x61]))
+                    try connection.write(fragments + Data([0x00, 0x00, 0x80, 0x01, 0x61]))
+                    try continuation.yield(connection.readFrame()?.closeCode)
+                }
+                defer { server.stop() }
+                let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+
+                var iterator = socket.makeAsyncIterator()
+                #expect(try await iterator.next() == .text("a"))
+                await #expect {
+                    _ = try await iterator.next()
+                } throws: { error in
+                    (error as? POSIXError)?.code == .EMSGSIZE
+                }
+                var codes = closes.makeAsyncIterator()
+                #expect(await codes.next() == 1009)
+            }
+        #endif
+
+        @Test func `blocked send ends after server close`() async throws {
+            let (closes, isDone) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                closes.wait()
+                try connection.writeClose(code: 1001)
+                // Keep the connection open without reading from it.
+                isDone.wait()
+            }
+            defer {
+                closes.signal()
+                isDone.signal()
+                server.stop()
+            }
+            let socket = try await HttpClient().webSocket(request: server.url("/", scheme: "ws"))
+            let sending = try await blockedSend(on: socket)
+
+            let closed = ContinuousClock.now
+            closes.signal()
+            for try await _ in socket {}
+
+            #expect(socket.closeCode == .goingAway)
+            await #expect(throws: (any Error).self) {
+                try await sending.value
+            }
+            #expect(ContinuousClock.now - closed < .seconds(10))
+        }
+
+        /// Sends until the server, which does not read, blocks the sending task.
+        private func blockedSend(on socket: WebSocketConnection) async throws -> Task<Void, any Error> {
+            let sent = Mutex(0)
+            let sending = Task {
+                while true {
+                    try await socket.send(.data(Data(count: 1 << 20)))
+                    sent.withLock { $0 += 1 }
+                }
+            }
+            // Wait until sending makes no more progress.
+            var previous = -1
+            while previous != sent.withLock({ $0 }) {
+                previous = sent.withLock { $0 }
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            return sending
+        }
 
         /// Expects a message and a ping to fail on a connection that ended, before the ping's timeout.
         private func expectSendingFails(on socket: WebSocketConnection, sourceLocation: SourceLocation = #_sourceLocation) async {
