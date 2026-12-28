@@ -25,3 +25,13 @@ func printUser(for request: URLRequest, using client: HttpClient) async throws {
     }
 }
 ```
+
+## Response headers
+
+``ApiResponse/header(_:)`` reads a header whatever the case of its name. ``ApiResponse/headers`` keeps the spelling that `URLSession` gives, which differs from the server's for some names, such as `Etag` for `ETag`, and HTTP/2 servers send lowercase names. `lastModified` and `expires` on `URLResponse` accept the three date formats of RFC 9110.
+
+```swift
+let tag = response.header("ETag")
+```
+
+The description of an ``ApiResponse``, and of an ``ApiError`` that holds one, gives the status, MIME type and byte count. It leaves out the headers and the body, so that logging an error does not record a cookie. Read ``ApiResponse/headers`` and ``ApiResponse/data`` when you need them.

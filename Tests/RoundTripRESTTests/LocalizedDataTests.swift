@@ -38,4 +38,27 @@ import Testing
         let decoded = try JSONDecoder().decode(LocalizedData<[String]>.self, from: JSONEncoder().encode(data))
         #expect(decoded[.init("en")] == ["one", "two"])
     }
+
+    @Test func `reads and replaces a value under an equal language code`() throws {
+        let json = Data(#"{"values":{"EN":"Hello"}}"#.utf8)
+        var data = try JSONDecoder().decode(LocalizedData<String>.self, from: json)
+        #expect(data[.init("en")] == "Hello")
+        #expect(data[.init("En")] == "Hello")
+
+        data[.init("en")] = "Hi"
+
+        #expect(data.values == ["Hi"])
+        #expect(data[.init("EN")] == "Hi")
+
+        data[.init("EN")] = nil
+
+        #expect(data.isEmpty)
+    }
+
+    @Test func `keeps the last value of equal language codes in a literal`() {
+        let data: LocalizedData<String> = [.init("en"): "Hello", .init("EN"): "Hi"]
+
+        #expect(data.values == ["Hi"])
+        #expect(data[.init("en")] == "Hi")
+    }
 }

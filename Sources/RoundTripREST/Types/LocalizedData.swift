@@ -10,6 +10,8 @@ import Foundation
 /// data[.init("fr")] = "Bonjour"
 /// ```
 ///
+/// Language codes that are equal, such as `en` and `EN`, name the same value.
+///
 /// In JSON, `values` holds the values by language code identifier, such as
 /// `{"values": {"en": "Hello", "fr": "Bonjour"}}`. Decoding does not validate the identifiers.
 public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable, Sendable, ExpressibleByDictionaryLiteral, Equatable {
@@ -42,7 +44,7 @@ public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable,
     public init(dictionaryLiteral elements: (Locale.LanguageCode, ValueType)...) {
         data = [:]
         for (key, value) in elements {
-            data[key.identifier] = value
+            self[key] = value
         }
     }
 
@@ -51,7 +53,7 @@ public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable,
     public init(_ data: [Locale.LanguageCode: ValueType]) {
         self.data = [:]
         for (code, value) in data {
-            self.data[code.identifier] = value
+            self[code] = value
         }
     }
 
@@ -62,15 +64,19 @@ public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable,
     /// Access or set value for a specific language code
     public subscript(code: Locale.LanguageCode) -> ValueType? {
         get {
-            data[code.identifier]
+            data[code.identifier] ?? identifiers(equalTo: code).min().flatMap { data[$0] }
         }
         set(newValue) {
-            if let newValue {
-                data[code.identifier] = newValue
-            } else {
-                data.removeValue(forKey: code.identifier)
+            for identifier in identifiers(equalTo: code) {
+                data[identifier] = nil
             }
+            data[code.identifier] = newValue
         }
+    }
+
+    /// The stored identifiers that are equal to a language code, which need not be spelled like it.
+    private func identifiers(equalTo code: Locale.LanguageCode) -> [String] {
+        data.keys.filter { Locale.LanguageCode($0) == code }
     }
 
     /// Array of supported language codes

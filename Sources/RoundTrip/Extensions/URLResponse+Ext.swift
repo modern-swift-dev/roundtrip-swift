@@ -93,26 +93,25 @@ public extension URLResponse {
         httpStatusCode == 503
     }
 
-    /// Return the last modified of this response
+    /// The date of the `Last-Modified` header, in any of the three formats of RFC 9110.
     var lastModified: Date? {
-        guard let response = self as? HTTPURLResponse,
-              let string = response.allHeaderFields["Last-Modified"] as? String,
-              let date = DateFormatter.httpHeaderFormatter.date(from: string) else {
-            return nil
-        }
-
-        return date
+        httpDate(header: "Last-Modified")
     }
 
-    /// Return the last modified of this response
+    /// The date of the `Expires` header, in any of the three formats of RFC 9110.
     var expires: Date? {
-        guard let response = self as? HTTPURLResponse,
-              let string = response.allHeaderFields["Expires"] as? String,
-              let date = DateFormatter.httpHeaderFormatter.date(from: string) else {
+        httpDate(header: "Expires")
+    }
+
+    private func httpDate(header: String) -> Date? {
+        guard let text = (self as? HTTPURLResponse)?.value(forHTTPHeaderField: header) else {
             return nil
         }
-
-        return date
+        // RFC 9110, section 5.6.7: recipients accept the preferred format and the two obsolete ones.
+        return [DateFormatter.httpHeaderFormatter, .rfc850Formatter, .asctimeFormatter]
+            .lazy
+            .compactMap { $0.date(from: text) }
+            .first
     }
 
     /// Return the etag of this response
@@ -132,4 +131,25 @@ public extension URLResponse {
         return nil
     }
 
+}
+
+private extension DateFormatter {
+    /// Such as `Sunday, 06-Nov-94 08:49:37 GMT`.
+    static let rfc850Formatter: DateFormatter = {
+        let formatter = httpDateFormatter("EEEE, dd-MMM-yy HH:mm:ss 'GMT'")
+        // A year that would be more than 50 years ahead is in the past century.
+        formatter.twoDigitStartDate = RoundTripSupport.posixCalendar.date(byAdding: .year, value: -50, to: Date())
+        return formatter
+    }()
+
+    /// Such as `Sun Nov  6 08:49:37 1994`.
+    static let asctimeFormatter = httpDateFormatter("EEE MMM d HH:mm:ss yyyy")
+
+    static func httpDateFormatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = format
+        return formatter
+    }
 }

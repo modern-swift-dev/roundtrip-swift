@@ -28,7 +28,8 @@ public struct ApiResponse: Sendable {
     /// the mime type
     public private(set) var mimeType: String?
 
-    /// The response http headers
+    /// The response http headers, as `URLSession` spells their names. Use ``header(_:)`` to read one in any
+    /// case: Foundation stores `ETag` as `Etag` on Apple platforms, and HTTP/2 sends lowercase names.
     public private(set) var headers: [String: any Sendable] = [:]
 
     /// Initializer with data and url response
@@ -94,6 +95,17 @@ public struct ApiResponse: Sendable {
         self.mimeType = mimeType
         self.headers = headers
         file = nil
+    }
+
+    /// Returns the value of a header, whatever the case of its name.
+    ///
+    /// - parameter name: The name of the header, such as `ETag`.
+    /// - returns: The value as text, or `nil` when ``headers`` has no such header.
+    public func header(_ name: String) -> String? {
+        guard let value = headers.first(where: { $0.key.lowercased() == name.lowercased() })?.value else {
+            return nil
+        }
+        return (value as? Date).map(DateFormatter.httpHeaderFormatter.string(from:)) ?? "\(value)"
     }
 
     /// Return true if the `statusCode` is `200 OK`
@@ -165,5 +177,22 @@ public struct ApiResponse: Sendable {
         if !validStatusCode.contains(statusCode) {
             throw ApiError.invalidStatusCode(statusCode, self)
         }
+    }
+}
+
+// MARK: - Description
+extension ApiResponse: CustomStringConvertible, CustomDebugStringConvertible {
+    /// The status, MIME type and byte count of the body or downloaded file.
+    ///
+    /// The headers and the body are left out, because they can hold cookies and other secrets, and apps
+    /// log errors that contain a response.
+    public var description: String {
+        let bytes = data.map { Int64($0.count) } ?? file.flatMap { RoundTripSupport.fileSize(at: $0) } ?? 0
+        return "ApiResponse(status: \(statusCode), mimeType: \(mimeType ?? "nil"), bytes: \(bytes))"
+    }
+
+    /// The same text as ``description``.
+    public var debugDescription: String {
+        description
     }
 }
