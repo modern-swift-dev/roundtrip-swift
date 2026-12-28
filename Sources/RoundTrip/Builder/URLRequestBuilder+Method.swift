@@ -7,6 +7,8 @@ import Foundation
 public extension URLRequestBuilder {
 
     /// The Http Method
+    ///
+    /// ``URLRequestBuilder`` sends a body with ``post``, ``put``, ``patch`` and ``delete`` only.
     enum Method: String {
 
         /// Self explanatory
@@ -38,6 +40,23 @@ public extension URLRequestBuilder {
 
         var debugDescription: String {
             rawValue
+        }
+
+        /// Whether ``URLRequestBuilder`` sends the body with this method.
+        var carriesBody: Bool {
+            switch self {
+                case .delete,
+                     .patch,
+                     .post,
+                     .put:
+                    true
+                case .connect,
+                     .get,
+                     .head,
+                     .options,
+                     .trace:
+                    false
+            }
         }
     }
 

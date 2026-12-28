@@ -7,12 +7,12 @@ import Foundation
 public extension URLRequestBuilder {
 
     /// Set the a Multi-Form Encoded payload
+    ///
+    /// An empty form gives an empty body with the form `Content-Type`.
     /// - parameter parameters: The form to encode
     /// - returns: `self`
     func setBody(formEncoded parameters: [FormParameter]) -> Self {
-        guard !parameters.isEmpty, let data = parameters.toBody() else {
-            return self
-        }
+        let data = parameters.toBody() ?? Data()
         body = data
         _ = addHeader(.contentType(.formEncoded))
         _ = addHeader(.contentLength(UInt64(data.count)))

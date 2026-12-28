@@ -26,7 +26,7 @@ public class URLRequestBuilder {
     /// The http Method
     var method: Method = .get
 
-    /// The http body. Used for post, put, patch, and delete.
+    /// The http body. Sent with the methods that carry one, see ``Method``.
     var body: Data?
 
     /// The Http headers
@@ -78,6 +78,9 @@ public class URLRequestBuilder {
     }
 
     /// Build Request
+    ///
+    /// A body is sent with `POST`, `PUT`, `PATCH` and `DELETE`. With another method, `build()` leaves out
+    /// the body, and `Content-Length` and `Content-Type` with it.
     /// - returns: The Newly URL Requests
     public func build() -> URLRequest? {
         var components = components
@@ -92,20 +95,14 @@ public class URLRequestBuilder {
         request.networkServiceType = serviceType
         request.cachePolicy = cachePolicy
         request.httpMethod = method.rawValue
-        for (key, value) in headers {
+        // A body that the method can't carry is left out, and so are the headers that describe it:
+        // a server would wait for the announced bytes.
+        let dropsBody = body != nil && !method.carriesBody
+        for (key, value) in headers where !(dropsBody && ["content-length", "content-type"].contains(key.lowercased())) {
             request.setValue(value, forHTTPHeaderField: key)
         }
-
-        if let body {
-            switch method {
-                case .put,
-                     .patch,
-                     .delete,
-                     .post:
-                    request.httpBody = body
-                default:
-                    break
-            }
+        if method.carriesBody {
+            request.httpBody = body
         }
 
         return request

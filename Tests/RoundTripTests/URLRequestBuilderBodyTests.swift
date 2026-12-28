@@ -113,7 +113,8 @@ import Testing
             .setMethod(.post)
             .setBody(formEncoded: [])
         let request = try #require(builder.build())
-        #expect(request.httpBody == nil)
+        #expect(request.httpBody == Data())
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
     }
 
     @Test func `set body form encoded with special characters`() throws {

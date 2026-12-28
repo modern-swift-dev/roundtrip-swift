@@ -24,6 +24,12 @@ guard let request = try URLRequestBuilder()
 
 A `Date` in a query or form is sent in ISO 8601 form in GMT, such as `2025-01-31T14:30:00Z`.
 
+The builder sends a body with `POST`, `PUT`, `PATCH` and `DELETE`. With `GET`, the default, or another method, `build()` leaves out the body, and `Content-Length` and `Content-Type` with it. A file-backed multipart body keeps its headers, because the client uploads the file.
+
+`setBody(_:)` takes `Data` as it is and encodes any other `Encodable` value as JSON. A `Data?` does not compile: unwrap it first. `setBody(formEncoded: [])` sends an empty form.
+
+Header names are case-insensitive: setting `accept` replaces the default `Accept: */*`. `.acceptLanguage(Locale)` sends the BCP 47 identifier without its Unicode extension, such as `zh-Hans-HK`.
+
 `build()` returns an optional because URL components may not form a valid URL. Treat a nil result as request encoding failure before starting a transfer.
 
 For reusable request definitions, conform a value type to ``URLRequestConvertible``. Its `buildRequest(baseUrl:encoder:)` method lets a REST client supply the base URL and JSON encoder.

@@ -16,11 +16,22 @@ public extension URLRequestBuilder {
         return self
     }
 
+    /// Unwrap the data before passing it to `setBody`.
+    ///
+    /// Without this member, `setBody` with a `Data?` would pick the `Encodable` overload and send the bytes as
+    /// Base64 text in JSON. It is a property because the compiler would rank an unavailable method below
+    /// that overload, but checks the availability of a getter only after it has picked one.
+    var setBody: (Data?) -> URLRequestBuilder {
+        @available(*, unavailable, message: "Unwrap the Data before passing it to setBody. A Data? would be sent as Base64 text in JSON.")
+        get { fatalError("Unavailable") }
+    }
+
     /// Set a JSON Body
     /// - parameter body: The `Encodable` body
     /// - parameter encoder: The JSONEncoder
     /// - returns: `self`
     /// - throws: An error if the encoder cannot encode the body.
+    @_disfavoredOverload
     func setBody(
         _ body: any Encodable,
         encoder: JSONEncoder = RoundTripSupport.makeJSONEncoder()

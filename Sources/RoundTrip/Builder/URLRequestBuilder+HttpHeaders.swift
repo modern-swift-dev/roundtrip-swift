@@ -18,7 +18,8 @@ public extension URLRequestBuilder {
         /// `Accept-Charset`
         case acceptCharset(String)
 
-        /// `Accept-Language`
+        /// `Accept-Language`, as the BCP 47 identifier of the locale without its Unicode extension, such as
+        /// `zh-Hans-HK`. A locale without a language is sent as `en`.
         case acceptLanguage(Locale)
 
         /// `Accept-Language`
@@ -94,44 +95,55 @@ public extension URLRequestBuilder {
         func getValue() -> String {
             switch self {
                 case let .doNotTrack(value):
-                    return value ? "1" : "0"
+                    value ? "1" : "0"
                 case let .authorization(value):
-                    return value
+                    value
                 case let .acceptCharset(value):
-                    return value
+                    value
                 case let .acceptLanguageRaw(value):
-                    return value
+                    value
                 case let .acceptLanguage(value):
-                    guard let lang = value.language.languageCode?.identifier else {
-                        return "en"
-                    }
-
-                    guard let region = value.language.region?.identifier else {
-                        return lang
-                    }
-
-                    return "\(lang)-\(region)"
+                    Self.languageTag(of: value)
                 case let .acceptEncoding(value):
-                    return value
+                    value
                 case let .accept(type):
-                    return type.rawValue
+                    type.rawValue
                 case let .acceptRaw(value):
-                    return value
+                    value
                 case let .contentType(type):
-                    return type.rawValue
+                    type.rawValue
                 case let .contentLength(size):
-                    return "\(size)"
+                    "\(size)"
                 case let .contentTypeRaw(value):
-                    return value
+                    value
                 case let .ifModifiedSince(date):
-                    return DateFormatter.httpHeaderFormatter.string(from: date)
+                    DateFormatter.httpHeaderFormatter.string(from: date)
                 case let .ifUnmodifiedSince(date):
-                    return DateFormatter.httpHeaderFormatter.string(from: date)
+                    DateFormatter.httpHeaderFormatter.string(from: date)
                 case let .ifMatch(value):
-                    return value
+                    value
                 case let .ifNoneMatch(value):
-                    return value
+                    value
             }
+        }
+
+        /// The BCP 47 identifier without the `u` extension, which holds preferences such as the calendar.
+        private static func languageTag(of locale: Locale) -> String {
+            guard locale.language.languageCode != nil else {
+                return "en"
+            }
+            var tag: [Substring] = []
+            var singleton: Substring?
+            for subtag in locale.identifier(.bcp47).split(separator: "-") {
+                // A subtag of one character starts an extension. After `x`, the rest is private use.
+                if subtag.count == 1, singleton != "x" {
+                    singleton = subtag
+                }
+                if singleton != "u" {
+                    tag.append(subtag)
+                }
+            }
+            return tag.joined(separator: "-")
         }
 
         var debugDescription: String {
@@ -140,20 +152,27 @@ public extension URLRequestBuilder {
     }
 
     /// Add a http header
+    ///
+    /// It replaces an earlier header with the same name, in any case.
     /// - parameter header: The header to add
     /// - parameter value: The value of the header
     /// - returns: `self`
     func addHeader(_ header: String, value: String) -> Self {
+        // Header names are case-insensitive. Two spellings of one name would reach the request in random order.
+        if let existing = headers.keys.first(where: { $0.lowercased() == header.lowercased() }) {
+            headers[existing] = nil
+        }
         headers[header] = value
         return self
     }
 
     /// Add a http header
+    ///
+    /// It replaces an earlier header with the same name, in any case.
     /// - parameter header: The header to add
     /// - returns: `self`
     func addHeader(_ header: HttpHeader) -> Self {
-        headers[header.getKey()] = header.getValue()
-        return self
+        addHeader(header.getKey(), value: header.getValue())
     }
 
 }
