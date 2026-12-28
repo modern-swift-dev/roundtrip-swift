@@ -162,8 +162,10 @@ struct ServerSentEventParserTests {
         #expect(await consumer.result.isFailure)
     }
 
-    @Test func `rejects unsuccessful status`() async {
-        let url = EventStreamURLProtocol.register(.init(statusCode: 503, chunks: ["data: x\n\n"]))
+    /// The server answers `204` to stop a client from reconnecting.
+    @Test(arguments: [503, 204])
+    func `rejects unsuccessful status`(status: Int) async {
+        let url = EventStreamURLProtocol.register(.init(statusCode: status, chunks: status == 204 ? [] : ["data: x\n\n"]))
 
         await #expect {
             _ = try await client().serverSentEvents(request: url)
@@ -171,7 +173,7 @@ struct ServerSentEventParserTests {
             guard case let .invalidStatusCode(code, _) = error as? ApiError else {
                 return false
             }
-            return code == 503
+            return code == status
         }
     }
 

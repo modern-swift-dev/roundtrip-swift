@@ -161,7 +161,8 @@ public final class HttpClient: Sendable {
     /// - parameter destination: The destination file URL
     /// - parameter progress: The parent progress object for the transfer, which counts as one unit
     /// - returns: The api response
-    /// - throws: An error if request construction, transfer, validation, or file movement fails.
+    /// - throws: `ApiError.invalidStatusCode` with the response and its body for a status outside
+    ///   `200..<300`, or an error if request construction, transfer, or file movement fails.
     public func download(request: any URLRequestConvertible, to destination: URL, progress: Progress? = nil) async throws -> ApiResponse {
 
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
@@ -178,7 +179,8 @@ public final class HttpClient: Sendable {
                 }
 
                 guard (200 ..< 300).contains(response.statusCode) else {
-                    continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode))
+                    let rejected = ApiResponse(data: try? Data(contentsOf: url), response: response)
+                    continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode, rejected))
                     return
                 }
 

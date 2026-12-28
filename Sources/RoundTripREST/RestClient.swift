@@ -162,6 +162,11 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     }
 
     /// Execute a request
+    ///
+    /// - throws: `ApiError.invalidStatusCode` with the response, `ApiError.emptyResponseBody` when the
+    ///   server sends no body, `ApiError.responseDecodingFailed`, `ApiError.cancelled`, or the
+    ///   transfer error as an `ApiError`. An error from request construction or from the
+    ///   ``AccessTokenRefresher`` is thrown unchanged. Only `ApiError`s are sent to the error subject.
     public func execute<ResponseType: Decodable>(
         request: some URLRequestConvertible,
         validStatusCode: [Int] = [200]
@@ -253,7 +258,7 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     /// Decodes a response body, sending a failure to the error subject.
     private func decode<ResponseType: Decodable>(_ response: ApiResponse) throws -> ApiOperationResult<ResponseType> {
         do {
-            guard let data = response.data else {
+            guard let data = response.data, !data.isEmpty else {
                 throw ApiError.emptyResponseBody
             }
             do {

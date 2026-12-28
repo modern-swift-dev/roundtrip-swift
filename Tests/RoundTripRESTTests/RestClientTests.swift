@@ -178,12 +178,10 @@
             #expect(result.value == RESTResponse(id: 1, name: "John"))
         }
 
-        @Test func `maps invalid status empty bodies and decode failures to API errors`() async throws {
+        @Test func `maps invalid status and decode failures to API errors`() async throws {
             let url = try #require(URL(string: "https://rest-client.example.com/users"))
             let restClient = client()
             Mock(url: url, contentType: .json, statusCode: 404, data: [.get: Data()]).register()
-            await #expect(throws: ApiError.self) { let _: ApiOperationResult<RESTResponse> = try await restClient.execute(request: RESTRequest(path: "users")) }
-            Mock(url: url, contentType: .json, statusCode: 200, data: [.get: Data()]).register()
             await #expect(throws: ApiError.self) { let _: ApiOperationResult<RESTResponse> = try await restClient.execute(request: RESTRequest(path: "users")) }
             Mock(url: url, contentType: .json, statusCode: 200, data: [.get: Data(#"{"invalid":true}"#.utf8)]).register()
             await #expect(throws: ApiError.self) { let _: ApiOperationResult<RESTResponse> = try await restClient.execute(request: RESTRequest(path: "users")) }

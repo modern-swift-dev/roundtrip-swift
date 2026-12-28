@@ -11,8 +11,10 @@ let destination = try FileManager.default
 
 let request = URLRequestBuilder(string: "https://example.com/report.pdf")!
 let response = try await HttpClient().download(request: request, to: destination)
-try response.checkForStatusCodeValidity(validStatusCode: [200])
+print(response.statusCode)
 ```
+
+A status outside `200..<300` throws `ApiError.invalidStatusCode`. Its `ApiResponse` holds the headers, such as `Retry-After`, and the body of the error.
 
 On Apple platforms, `download(request:destination:progress:pendingUnitCount:)` returns a Combine publisher. A status outside 200 to 299 fails with `ApiError.invalidStatusCode`, which holds the status and headers of the response. The body of a rejected response is discarded and nothing is saved at the destination, so `retry` can download the file again:
 

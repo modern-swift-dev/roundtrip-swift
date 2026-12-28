@@ -35,7 +35,7 @@
         }
 
         @Test func `validate status failure`() async throws {
-            let response = ApiResponse(status: 404, data: nil)
+            let response = ApiResponse(status: 404, data: Data("missing".utf8), headers: ["Retry-After": "5"])
             let publisher = Just(response)
                 .setFailureType(to: ApiError.self)
                 .eraseToAnyPublisher()
@@ -58,11 +58,29 @@
                 }
                 Issue.record("Should have thrown")
             } catch let error as ApiError {
-                if case let .invalidStatusCode(code, _) = error {
+                if case let .invalidStatusCode(code, response) = error {
                     #expect(code == 404)
+                    #expect(response?.data == Data("missing".utf8))
+                    #expect(response?.headers["Retry-After"] as? String == "5")
                 } else {
                     Issue.record("Wrong error type")
                 }
+            }
+        }
+
+        @Test(arguments: [(200, true), (201, false), (401, false)])
+        func `validate status accepts only 200 by default`(status: UInt, isValid: Bool) async {
+            let publisher = Just(ApiResponse(status: status)).setFailureType(to: ApiError.self).validateStatus()
+
+            let result = await Result { for try await _ in publisher.values {} }
+
+            switch result {
+                case .success:
+                    #expect(isValid)
+                case let .failure(ApiError.invalidStatusCode(code, _)):
+                    #expect(!isValid && code == Int(status))
+                case let .failure(error):
+                    Issue.record("Unexpected error: \(error)")
             }
         }
 
@@ -101,8 +119,9 @@
             #expect(result == model)
         }
 
-        @Test func `try decode fails with empty data`() async {
-            let response = ApiResponse(status: 200, data: nil)
+        @Test(arguments: [nil, Data()])
+        func `try decode fails with empty data`(data: Data?) async {
+            let response = ApiResponse(status: 200, data: data)
 
             let publisher = Just(response)
                 .setFailureType(to: ApiError.self)
@@ -162,8 +181,8 @@
                 }
                 Issue.record("Should have thrown")
             } catch let error as ApiError {
-                if case .responseDecodingFailed = error {
-                    // Expected
+                if case let .responseDecodingFailed(data, _) = error {
+                    #expect(data == invalidData)
                 } else {
                     Issue.record("Expected responseDecodingFailed, got \(error)")
                 }

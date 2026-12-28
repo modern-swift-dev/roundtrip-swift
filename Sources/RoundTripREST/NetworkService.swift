@@ -213,7 +213,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
                         continuation.resume(
                             throwing: ApiError.invalidStatusCode(
                                 response.statusCode,
-                                ApiResponse(data: nil, response: response)
+                                ApiResponse(data: tempUrl.flatMap { try? Data(contentsOf: $0) }, response: response)
                             )
                         )
                         return

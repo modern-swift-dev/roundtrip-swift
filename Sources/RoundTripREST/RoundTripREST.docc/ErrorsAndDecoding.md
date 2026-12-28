@@ -2,7 +2,7 @@
 
 [Documentation index](<doc:RoundTripREST>)
 
-``RestClient`` checks the status codes passed in `validStatusCode` before decoding. It throws `ApiError.invalidStatusCode` for an unexpected response and `ApiError.responseDecodingFailed` when JSON decoding fails.
+``RestClient`` checks the status codes passed in `validStatusCode` before decoding. It throws `ApiError.invalidStatusCode` for an unexpected response, `ApiError.emptyResponseBody` when there is no body to decode, and `ApiError.responseDecodingFailed` when JSON decoding fails. Declare the result as `ApiResponse` when the server sends no body or no JSON.
 
 ```swift
 struct User: Decodable {
@@ -43,6 +43,10 @@ encoder.dateEncodingStrategy = .iso8601WithMilliseconds
 
 If you pass your own `JSONDecoder`, `.iso8601WithOptionalFraction` reads both forms on every platform version.
 
+## Errors that are not an ApiError
+
+An error that your code throws while it builds a request, or in an ``AccessTokenRefresher``, reaches the caller unchanged. Cancelling a request throws `ApiError.cancelled`, also while it waits for a token refresh.
+
 ## Observing errors
 
-Subscribe to the error subject passed to `RestClient` if the app needs to observe REST `ApiError` values centrally. Request-specific code should still handle errors where it starts the request.
+Subscribe to the error subject passed to `RestClient` if the app needs to observe REST `ApiError` values centrally. It receives cancellations too, but none of the errors that are not an `ApiError`. Request-specific code should still handle errors where it starts the request.

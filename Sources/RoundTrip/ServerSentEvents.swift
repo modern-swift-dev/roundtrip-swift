@@ -196,9 +196,9 @@ public extension HttpClient {
     ///
     /// - parameter request: The request
     /// - returns: The events of the response body
-    /// - throws: `ApiError.invalidStatusCode` for a status outside `200..<300`,
-    ///   `ApiError.responseDecodingFailed` when the response is not `text/event-stream`, or the
-    ///   error from request construction or the transfer.
+    /// - throws: `ApiError.invalidStatusCode` for a status outside `200..<300`, and for `204`, with
+    ///   which a server asks the client to stop reconnecting, `ApiError.responseDecodingFailed` when
+    ///   the response is not `text/event-stream`, or the error from request construction or the transfer.
     func serverSentEvents(request: any URLRequestConvertible) async throws -> ServerSentEvents {
         var request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
         request.setValue(ServerSentEvents.mimeType, forHTTPHeaderField: "Accept")
@@ -209,7 +209,7 @@ public extension HttpClient {
         return try await ServerSentEvents(
             bytes: bytes,
             response: response,
-            isValidStatus: { (200 ..< 300).contains($0) },
+            isValidStatus: { (200 ..< 300).contains($0) && $0 != 204 },
             invalidStatusError: .statusCode
         )
     }

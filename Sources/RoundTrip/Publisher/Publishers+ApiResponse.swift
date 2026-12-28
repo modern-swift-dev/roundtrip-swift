@@ -5,21 +5,24 @@
 
     public extension Publisher where Output == ApiResponse, Failure == ApiError {
 
-        /// Handle 401 errors automatically, returning an `ApiError.authenticationRequired` when 403 status code is detected
+        /// Fails with `ApiError.invalidStatusCode`, which holds the response, when the status is not one
+        /// of the accepted codes
         ///
+        /// - parameter codes: The accepted codes. Only `200` by default, so pass `201` or `204` when the
+        ///   server answers with them
         /// - returns: The publisher
         func validateStatus(codes: [Int] = [200]) -> AnyPublisher<ApiResponse, ApiError> {
             flatMap { response -> AnyPublisher<ApiResponse, ApiError> in
                 if !codes.contains(response.statusCode) {
-                    return ApiError.invalidStatusCode(response.statusCode).fail()
+                    return ApiError.invalidStatusCode(response.statusCode, response).fail()
                 }
 
                 return Just(response).setFailureType(to: ApiError.self).eraseToAnyPublisher()
             }.eraseToAnyPublisher()
         }
 
-        /// Attempt json decoding for specififed type, throwing a `ApiError.emptyResponseBody` is the body
-        /// is nil or empty
+        /// Decodes the body as JSON. Fails with `ApiError.emptyResponseBody` when the body is nil or
+        /// empty, and with `ApiError.responseDecodingFailed`, which holds the body, when it can't be decoded
         ///
         /// - returns: The publisher
         func tryDecode<T: Decodable>(
@@ -27,28 +30,17 @@
             decoder: JSONDecoder = RoundTripSupport.makeJSONDecoder()
         ) -> AnyPublisher<T, ApiError> {
             tryMap {
-                guard let data = $0.data else {
+                guard let data = $0.data, !data.isEmpty else {
                     throw ApiError.emptyResponseBody
                 }
-                return data
-            }
-            .mapError { error -> ApiError in
-                if let error = error as? ApiError {
-                    return error
+                do {
+                    return try decoder.decode(T.self, from: data)
+                } catch {
+                    RoundTripSupport.log(error)
+                    throw ApiError.responseDecodingFailed(data, error)
                 }
-
-                RoundTripSupport.log(error)
-                return ApiError.responseDecodingFailed(nil, error)
             }
-            .decode(type: T.self, decoder: decoder)
-            .mapError { error -> ApiError in
-                if let error = error as? ApiError {
-                    return error
-                }
-
-                RoundTripSupport.log(error)
-                return ApiError.responseDecodingFailed(nil, error)
-            }
+            .mapError(\.asApiError)
             .eraseToAnyPublisher()
         }
 

@@ -48,6 +48,8 @@ The client does not add the API key to requests. Read it with `apiKey()` or `req
 
 Call `execute(request:validStatusCode:)` for an `ApiResponse` or give Swift a `Decodable` result type to receive an `ApiOperationResult`. The default valid status code is 200.
 
+Declare the result as `ApiResponse` when the server sends no body, as with `204`, or a body that is not JSON. An empty body can't be decoded and throws `ApiError.emptyResponseBody`.
+
 Default headers apply only where a request does not set its own value, so a request can override them. `Accept: */*`, which `URLRequestBuilder` adds to every request, counts as not set.
 
 ## Redirects

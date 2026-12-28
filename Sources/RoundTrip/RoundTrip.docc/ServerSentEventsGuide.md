@@ -14,7 +14,7 @@ for try await event in events where event.event == "update" {
 }
 ```
 
-The client sends `Accept: text/event-stream`. It throws `ApiError.invalidStatusCode` for a status outside `200..<300`, and `ApiError.responseDecodingFailed` when the response has another content type.
+The client sends `Accept: text/event-stream`. It throws `ApiError.invalidStatusCode` for a status outside `200..<300` and for `204`, with which a server asks the client to stop reconnecting. It throws `ApiError.responseDecodingFailed` when the response has another content type.
 
 Iteration ends when the server closes the stream. Cancelling the iterating task closes the connection.
 
