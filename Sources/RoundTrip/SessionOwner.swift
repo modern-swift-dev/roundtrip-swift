@@ -14,6 +14,8 @@ package final class SessionOwner: Sendable {
     private struct State {
         var session: URLSession
         var isInvalidated = false
+        /// The running tasks of ``perform(_:onCreate:)``
+        var performedTasks: Set<URLSessionTask> = []
         /// The async methods of `URLSession` that have not created their task yet.
         let creations = DispatchGroup()
 
@@ -115,9 +117,16 @@ package final class SessionOwner: Sendable {
     ) async throws -> Output {
         let taskReference = URLSessionTaskReference()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
+            var performedTask: URLSessionTask?
+            defer {
+                if let performedTask {
+                    _ = state.withLock { $0.performedTasks.remove(performedTask) }
+                }
+            }
+            return try await withCheckedThrowingContinuation { continuation in
                 do {
-                    let task = try withSession { makeTask($0, continuation) }
+                    let task = try createTask { makeTask($0, continuation) }
+                    performedTask = task
                     taskReference.store(task)
                     onCreate(task)
                     task.resume()
@@ -127,6 +136,29 @@ package final class SessionOwner: Sendable {
             }
         } onCancel: {
             taskReference.cancel()
+        }
+    }
+
+    /// Creates a task that ``cancelOtherTasks()`` skips.
+    private func createTask(_ makeTask: (URLSession) -> URLSessionTask) throws -> URLSessionTask {
+        try state.withLock { state in
+            guard !state.isInvalidated else {
+                throw URLError(.cancelled)
+            }
+            let task = makeTask(state.session)
+            state.performedTasks.insert(task)
+            return task
+        }
+    }
+
+    /// Cancels the tasks of the session, such as open streams, except those of ``perform(_:onCreate:)``.
+    /// These follow the Swift task that waits for them.
+    package func cancelOtherTasks() {
+        session.getAllTasks { [self] tasks in
+            let performedTasks = state.withLock(\.performedTasks)
+            for task in tasks where !performedTasks.contains(task) {
+                task.cancel()
+            }
         }
     }
 

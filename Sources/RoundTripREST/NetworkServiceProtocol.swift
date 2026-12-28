@@ -95,7 +95,8 @@ public protocol NetworkServiceProtocol: Sendable {
     ///   the handshake with a status other than `101`, or the transfer error mapped to an `ApiError`.
     func webSocket(request: URLRequest) async throws -> WebSocketConnection
 
-    /// Cancels all ongoing network operations
+    /// Cancels all ongoing network operations of this service, those that wait for a new access token
+    /// included. Later operations run normally.
     func cancelAll()
 
     /// Invalidates the session and cancels ongoing operations. Later operations throw `ApiError.cancelled`.

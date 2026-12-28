@@ -125,9 +125,10 @@
 
             first.cancel()
 
-            await #expect(throws: CancellationError.self) {
+            let error = await #expect(throws: ApiError.self) {
                 _ = try await first.value
             }
+            #expect(error.isCancelled)
             await gate.open()
             #expect(try await waiter.value.statusCode == 200)
             #expect(await refresher.failedTokens == ["expired-token"])
@@ -156,9 +157,10 @@
 
             waiter.cancel()
 
-            await #expect(throws: CancellationError.self) {
+            let error = await #expect(throws: ApiError.self) {
                 _ = try await waiter.value
             }
+            #expect(error.isCancelled)
             await gate.open()
             #expect(try await first.value.statusCode == 200)
             #expect(await refresher.failedTokens == ["expired-token"])

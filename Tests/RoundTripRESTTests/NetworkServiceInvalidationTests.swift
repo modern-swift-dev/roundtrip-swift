@@ -121,13 +121,4 @@
         private struct LocalBaseURL: BaseURLProvider { let baseURL = URL(string: "ws://127.0.0.1:1") }
         private struct NoApiKey: ApiKeyProvider { let apiKey: String? = nil }
     }
-
-    private extension ApiError? {
-        var isCancelled: Bool {
-            if case .cancelled = self {
-                return true
-            }
-            return false
-        }
-    }
 #endif

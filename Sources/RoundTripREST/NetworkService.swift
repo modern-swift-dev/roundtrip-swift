@@ -35,6 +35,9 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
 
     private let lastReplacement = LastTokenReplacement()
 
+    /// The requests in progress, those that wait for a token refresh included
+    private let runningRequests = RunningRequests()
+
     private static func makeQueue() -> OperationQueue {
         let queue = OperationQueue()
         let rootName = Bundle.main.bundleIdentifier ?? "NetworkService"
@@ -196,6 +199,12 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// - returns: The Local File URL for the resulting downloads
     /// - throws: ApiError for all network-related errors that may occurs
     public func download(url: URL, in directory: URL, progress: Progress?) async throws -> URL {
+        try await runningRequests.run { [self] in
+            try await downloadWithoutRefresh(url: url, in: directory, progress: progress)
+        }
+    }
+
+    private func downloadWithoutRefresh(url: URL, in directory: URL, progress: Progress?) async throws -> URL {
         do {
             return try await sessionOwner.perform { session, continuation in
                 session.downloadTask(with: URLRequest(url: url)) { tempUrl, response, error in
@@ -249,6 +258,12 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// - parameter validStatusCode: HTTP status codes considered valid for this request
     /// - returns: The events of the response body
     public func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
+        try await runningRequests.run { [self] in
+            try await openServerSentEvents(request: request, validStatusCode: validStatusCode)
+        }
+    }
+
+    private func openServerSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
         var attempt = RequestAttempt(request: request)
         while true {
             let (bytes, response) = try await sessionOwner.serverSentEventBytes(for: attempt.request)
@@ -276,6 +291,12 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// - parameter request: The URL Request
     /// - returns: The open connection
     public func webSocket(request: URLRequest) async throws -> WebSocketConnection {
+        try await runningRequests.run { [self] in
+            try await openWebSocket(request: request)
+        }
+    }
+
+    private func openWebSocket(request: URLRequest) async throws -> WebSocketConnection {
         var attempt = RequestAttempt(request: request)
         while true {
             do {
@@ -289,13 +310,19 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
         }
     }
 
-    /// Cancel all
+    /// Cancels every request of this service, those that wait for a new access token included.
+    ///
+    /// They throw `ApiError.cancelled`. An open event stream throws `URLError.cancelled`, but stays open
+    /// on Linux, as WebSocket connections do. Requests that start afterwards run normally. A token refresh
+    /// that a request of another service waits for continues, and is cancelled otherwise.
     public func cancelAll() {
-        session.getAllTasks { tasks in
-            for task in tasks {
-                task.cancel()
-            }
-        }
+        cancelRequests()
+        sessionOwner.cancelOtherTasks()
+    }
+
+    private func cancelRequests() {
+        runningRequests.cancelAll()
+        Self.refreshCoordinator.cancelUnawaitedRefreshes(of: lastReplacement)
     }
 
     /// Invalidates the session, which cancels all requests in progress. On Linux, event streams and
@@ -304,6 +331,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     /// Afterwards, every method that starts a request throws `ApiError.cancelled`. So does a request
     /// that is waiting for a new access token.
     public func invalidate() {
+        cancelRequests()
         sessionOwner.invalidateAndCancel()
     }
 
@@ -321,15 +349,17 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
 
     private func executeWithRefresh(
         request: URLRequest,
-        operation: @Sendable (URLRequest) async throws -> ApiResponse
+        operation: @escaping @Sendable (URLRequest) async throws -> ApiResponse
     ) async throws -> ApiResponse {
-        var attempt = RequestAttempt(request: request)
-        while true {
-            let response = try await operation(attempt.request)
-            guard response.isUnauthorized, let retry = try await retry(of: attempt) else {
-                return response
+        try await runningRequests.run { [self] in
+            var attempt = RequestAttempt(request: request)
+            while true {
+                let response = try await operation(attempt.request)
+                guard response.isUnauthorized, let retry = try await retry(of: attempt) else {
+                    return response
+                }
+                attempt = retry
             }
-            attempt = retry
         }
     }
 
@@ -359,6 +389,34 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
                 retry.remainingRetries = 0
         }
         return retry
+    }
+}
+
+/// Runs the requests of a service, so that they can be cancelled together in any phase.
+private final class RunningRequests: Sendable {
+    private let cancellations = Mutex<[UUID: @Sendable () -> Void]>([:])
+
+    /// Runs a request, and cancels it with the calling task.
+    func run<Output: Sendable>(_ request: @escaping @Sendable () async throws -> Output) async throws -> Output {
+        let id = UUID()
+        let task = cancellations.withLock { cancellations in
+            let task = Task { try await request() }
+            cancellations[id] = { task.cancel() }
+            return task
+        }
+        defer { cancellations.withLock { _ = $0.removeValue(forKey: id) } }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// Cancels the requests in progress. Those that wait for a refresh no longer do when this returns.
+    func cancelAll() {
+        for cancel in cancellations.withLock(\.values) {
+            cancel()
+        }
     }
 }
 
@@ -420,88 +478,114 @@ private final class LastTokenReplacement: Sendable {
     }
 }
 
-private actor AccessTokenRefreshCoordinator {
-    private typealias RefreshResult = Result<String?, any Error>
-
+/// Shares a refresh between the requests that wait for the same token, across services.
+private final class AccessTokenRefreshCoordinator: Sendable {
     private struct Key: Hashable, Sendable {
         let refresher: ObjectIdentifier
         let failedAccessToken: String
     }
 
     private struct Refresh {
+        let id: UUID
+        let task: Task<Void, Never>
         /// Of the services that share the refresh
         var lastReplacements: [LastTokenReplacement] = []
-        var waiters: [UUID: CheckedContinuation<String?, any Error>] = [:]
+        var waiters: [UUID: CheckedContinuation<AccessTokenReplacement?, any Error>] = [:]
     }
 
-    private var refreshes: [Key: Refresh] = [:]
+    private let refreshes = Mutex<[Key: Refresh]>([:])
 
     /// Returns the remembered replacement of a failed token, or waits for a refresh of it.
     /// - parameter lastReplacement: Remembers the result for the calling service
+    /// - throws: `ApiError.cancelled` when the calling task is cancelled, or the error of the refresher.
     func replacement(
         for failedAccessToken: String,
         lastReplacement: LastTokenReplacement,
         refresher: any AccessTokenRefresher,
         execute: @escaping NetworkRequestExecutor
     ) async throws -> AccessTokenReplacement? {
-        let key = Key(
-            refresher: ObjectIdentifier(refresher),
-            failedAccessToken: failedAccessToken
-        )
-        try Task.checkCancellation()
-
-        if let accessToken = lastReplacement.accessToken(after: failedAccessToken) {
-            return .remembered(accessToken)
-        }
-
-        if refreshes[key] == nil {
-            refreshes[key] = Refresh()
-            // The refresh runs in its own task, so that cancelling the request that started it
-            // does not fail the other requests waiting for the same token.
-            Task {
-                let result: RefreshResult
-                do {
-                    result = try await .success(refresher.refreshAccessToken(after: failedAccessToken, execute: execute))
-                } catch {
-                    result = .failure(error)
-                }
-                finish(key: key, result: result)
-            }
-        }
-        if refreshes[key]?.lastReplacements.contains(where: { $0 === lastReplacement }) == false {
-            refreshes[key]?.lastReplacements.append(lastReplacement)
-        }
-        return try await waitForRefresh(key: key).map { .refreshed($0) }
-    }
-
-    private func waitForRefresh(key: Key) async throws -> String? {
-        let id = UUID()
+        let key = Key(refresher: ObjectIdentifier(refresher), failedAccessToken: failedAccessToken)
+        let waiter = UUID()
         return try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            return try await withCheckedThrowingContinuation { continuation in
-                refreshes[key]?.waiters[id] = continuation
+            try await withCheckedThrowingContinuation { continuation in
+                let result = refreshes.withLock { refreshes -> Result<AccessTokenReplacement?, any Error>? in
+                    guard !Task.isCancelled else {
+                        return .failure(ApiError.cancelled)
+                    }
+                    if let accessToken = lastReplacement.accessToken(after: failedAccessToken) {
+                        return .success(.remembered(accessToken))
+                    }
+                    var refresh = refreshes[key] ?? startRefresh(key: key, refresher: refresher, execute: execute)
+                    refresh.waiters[waiter] = continuation
+                    if !refresh.lastReplacements.contains(where: { $0 === lastReplacement }) {
+                        refresh.lastReplacements.append(lastReplacement)
+                    }
+                    refreshes[key] = refresh
+                    return nil
+                }
+                if let result {
+                    continuation.resume(with: result)
+                }
             }
         } onCancel: {
-            Task { await self.cancelWaiter(key: key, id: id) }
+            let continuation = refreshes.withLock { $0[key]?.waiters.removeValue(forKey: waiter) }
+            continuation?.resume(throwing: ApiError.cancelled)
         }
     }
 
-    private func cancelWaiter(key: Key, id: UUID) {
-        refreshes[key]?.waiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
-    }
-
-    private func finish(key: Key, result: RefreshResult) {
-        guard let refresh = refreshes.removeValue(forKey: key) else {
-            return
-        }
-        // A refresher that returns the failed token has no new one yet, so ask it again next time.
-        if case let .success(accessToken?) = result, accessToken != key.failedAccessToken {
-            for lastReplacement in refresh.lastReplacements {
-                lastReplacement.store(accessToken, after: key.failedAccessToken)
+    /// Cancels the refreshes that a service takes part in, and that no request waits for.
+    func cancelUnawaitedRefreshes(of lastReplacement: LastTokenReplacement) {
+        let unawaited = refreshes.withLock { refreshes in
+            let unawaited = refreshes.filter { _, refresh in
+                refresh.waiters.isEmpty && refresh.lastReplacements.contains { $0 === lastReplacement }
             }
+            for key in unawaited.keys {
+                refreshes[key] = nil
+            }
+            return unawaited.values
         }
-        for continuation in refresh.waiters.values {
-            continuation.resume(with: result)
+        for refresh in unawaited {
+            refresh.task.cancel()
+        }
+    }
+
+    /// The refresh runs in its own task, so that cancelling the request that started it does not fail
+    /// the other requests waiting for the same token.
+    private func startRefresh(
+        key: Key,
+        refresher: any AccessTokenRefresher,
+        execute: @escaping NetworkRequestExecutor
+    ) -> Refresh {
+        let id = UUID()
+        let task = Task {
+            let result: Result<String?, any Error>
+            do {
+                result = try await .success(refresher.refreshAccessToken(after: key.failedAccessToken, execute: execute))
+            } catch {
+                result = .failure(error)
+            }
+            finish(key: key, id: id, result: result)
+        }
+        return Refresh(id: id, task: task)
+    }
+
+    private func finish(key: Key, id: UUID, result: Result<String?, any Error>) {
+        let finished = refreshes.withLock { refreshes -> Refresh? in
+            // A cancelled refresh was removed, and another one may have started since.
+            guard let refresh = refreshes[key], refresh.id == id else {
+                return nil
+            }
+            refreshes[key] = nil
+            // A refresher that returns the failed token has no new one yet, so ask it again next time.
+            if case let .success(accessToken?) = result, accessToken != key.failedAccessToken {
+                for lastReplacement in refresh.lastReplacements {
+                    lastReplacement.store(accessToken, after: key.failedAccessToken)
+                }
+            }
+            return refresh
+        }
+        for continuation in (finished?.waiters ?? [:]).values {
+            continuation.resume(with: result.map { $0.map(AccessTokenReplacement.refreshed) })
         }
     }
 }

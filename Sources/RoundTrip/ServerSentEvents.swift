@@ -47,7 +47,7 @@ public struct ServerSentEvent: Sendable, Hashable {
 ///
 /// On Apple platforms the server has to wait for a slow reader. On Linux the stream fails with
 /// `URLError.dataLengthExceedsMaximum` when more than 16 MiB wait, after delivering what arrived.
-public struct ServerSentEvents: AsyncSequence {
+public struct ServerSentEvents: AsyncSequence, Sendable {
     /// The events of the stream.
     public typealias Element = ServerSentEvent
     /// The error of a stream that fails while it is read.
