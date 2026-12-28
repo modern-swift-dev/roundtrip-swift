@@ -129,6 +129,30 @@ public struct ServerSentEvents: AsyncSequence {
 
     /// Iterates the events of a stream.
     public struct AsyncIterator: AsyncIteratorProtocol {
+        private var reader: Reader
+
+        init(bytes: ResponseBodyBytes.AsyncIterator, task: URLSessionDataTask) {
+            reader = Reader(bytes: bytes, task: task)
+        }
+
+        /// Waits for the next event.
+        ///
+        /// - returns: The event, or `nil` when the server closed the stream.
+        /// - throws: The transfer error, not mapped to an `ApiError`, or the cancellation of the task.
+        ///   The connection closes.
+        public mutating func next() async throws -> ServerSentEvent? {
+            try await reader.next()
+        }
+
+        /// Waits for the next event and returns it on the caller's actor. Behaves as ``next()``.
+        public mutating func next(isolation _: isolated any Actor?) async throws -> ServerSentEvent? {
+            try await reader.next()
+        }
+    }
+
+    /// Reads the bytes of a stream away from the caller's actor, which `URLSession.AsyncBytes` would
+    /// leave and enter again for every byte.
+    private struct Reader: Sendable {
         private var bytes: ResponseBodyBytes.AsyncIterator
         private let task: URLSessionDataTask
         private var parser = ServerSentEventParser()
@@ -138,19 +162,9 @@ public struct ServerSentEvents: AsyncSequence {
             self.task = task
         }
 
-        /// Waits for the next event.
-        ///
-        /// - returns: The event, or `nil` when the server closed the stream.
-        /// - throws: The transfer error, not mapped to an `ApiError`, or the cancellation of the task.
-        ///   The connection closes.
-        public mutating func next() async throws -> ServerSentEvent? {
-            try await next(isolation: nil)
-        }
-
-        /// Waits for the next event on the caller's actor. Behaves as ``next()``.
-        public mutating func next(isolation actor: isolated any Actor?) async throws -> ServerSentEvent? {
+        mutating func next() async throws -> ServerSentEvent? {
             do {
-                while let byte = try await bytes.next(isolation: actor) {
+                while let byte = try await bytes.next() {
                     if let event = parser.consume(byte) {
                         return event
                     }

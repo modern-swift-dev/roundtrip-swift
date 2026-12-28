@@ -99,6 +99,19 @@ struct ServerSentEventParserTests {
         ])
     }
 
+    @MainActor @Test(.timeLimit(.minutes(1))) func `delivers every event to the main actor`() async throws {
+        let sent = (0 ..< 1000).map(String.init)
+        let url = EventStreamURLProtocol.register(.init(chunks: sent.map { "data: \($0)\n\n" }))
+
+        var received: [String] = []
+        for try await event in try await client().serverSentEvents(request: url) {
+            MainActor.assertIsolated()
+            received.append(event.data)
+        }
+
+        #expect(received == sent)
+    }
+
     @Test(.timeLimit(.minutes(1))) func `requests event stream`() async throws {
         let url = EventStreamURLProtocol.register(.init(chunks: []))
         let request = try #require(URLRequestBuilder(url: url))

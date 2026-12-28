@@ -32,15 +32,13 @@ import Foundation
         }
 
         /// Iterates the bytes of a body.
-        package struct AsyncIterator: AsyncIteratorProtocol {
+        package struct AsyncIterator: AsyncIteratorProtocol, Sendable {
             private let transfer: Transfer
-            private var chunks: AsyncThrowingStream<Data, any Error>.AsyncIterator
             private var chunk = Data()
             private var index = 0
 
             fileprivate init(transfer: Transfer) {
                 self.transfer = transfer
-                chunks = transfer.receiver.chunks.makeAsyncIterator()
             }
 
             package mutating func next() async throws -> UInt8? {
@@ -49,6 +47,8 @@ import Foundation
 
             package mutating func next(isolation actor: isolated any Actor?) async throws -> UInt8? {
                 while index == chunk.count {
+                    // An iterator holds no position of its own, and keeping one would not be `Sendable`.
+                    var chunks = transfer.receiver.chunks.makeAsyncIterator()
                     guard let next = try await chunks.next(isolation: actor) else {
                         // The chunk stream ends without an error when the iterating task is cancelled.
                         try Task.checkCancellation()
