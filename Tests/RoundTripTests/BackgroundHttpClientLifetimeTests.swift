@@ -30,7 +30,7 @@
             let events = EventRecorder(nextClient)
             if cancel {
                 task.cancel()
-                guard case .cancelled = try await events.nextError() else {
+                guard case .cancelled = try await events.nextFailure().error else {
                     Issue.record("Expected a cancellation")
                     return
                 }
@@ -40,7 +40,39 @@
             }
         }
 
-        @Test func `event that arrives without a client goes to the next one`() async throws {
+        @Test(.timeLimit(.minutes(1))) func `a subscriber receives the result of each download that finishes at the same time`() async throws {
+            let (starts, continuation) = AsyncStream<StartedConnection>.makeStream()
+            LifetimeURLProtocol.starts.withLock { $0 = continuation }
+            defer {
+                LifetimeURLProtocol.starts.withLock { $0 = nil }
+                continuation.finish()
+            }
+            let session = makeSession()
+            defer { session.urlSession.invalidateAndCancel() }
+            let client = BackgroundHttpClient(session: session)
+            let events = EventRecorder(client)
+            let url = try #require(URL(string: "https://example.com/background-lifetime"))
+            let identifiers = try (0 ..< 20).map { _ in try client.download(urlRequest: url).taskIdentifier }
+            var connections: [StartedConnection] = []
+            for await connection in starts {
+                connections.append(connection)
+                if connections.count == identifiers.count {
+                    break
+                }
+            }
+
+            connections.forEach { $0.urlProtocol.complete() }
+
+            var received: Set<Int> = []
+            for _ in identifiers {
+                let download = try await events.nextFinishedTask()
+                try FileManager.default.removeItem(at: download.file)
+                received.insert(download.taskIdentifier)
+            }
+            #expect(received == Set(identifiers))
+        }
+
+        @Test(.timeLimit(.minutes(1))) func `event that arrives without a client goes to the next one`() async throws {
             let session = makeSession()
             defer { session.urlSession.invalidateAndCancel() }
             var released: BackgroundHttpClient? = BackgroundHttpClient(session: session)
@@ -48,13 +80,20 @@
             released = nil
             let url = try #require(URL(string: "https://example.com/background-lifetime"))
             for error in [ApiError.networkUnreachable, .cancelled] {
-                session.clients.deliver(.failed(.init(sessionId: "session", requestURL: url, error: error)))
+                session.clients.deliver(.failed(.init(
+                    sessionId: "session",
+                    taskIdentifier: 1,
+                    taskDescription: nil,
+                    originalURL: url,
+                    requestURL: url,
+                    error: error
+                )))
             }
 
             let client = BackgroundHttpClient(session: session)
             let events = EventRecorder(client)
 
-            guard case .networkUnreachable = try await events.nextError(), case .cancelled = try await events.nextError() else {
+            guard case .networkUnreachable = try await events.nextFailure().error, case .cancelled = try await events.nextFailure().error else {
                 Issue.record("Expected the events in order")
                 return
             }

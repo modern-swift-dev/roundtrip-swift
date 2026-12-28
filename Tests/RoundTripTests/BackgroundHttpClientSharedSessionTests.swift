@@ -57,7 +57,7 @@
             for (index, client) in clients.enumerated() {
                 _ = try client.download(urlRequest: server.url("/\(index)"))
                 for recorder in recorders {
-                    let file = try await recorder.nextFile()
+                    let file = try await recorder.nextFinishedTask().file
                     files.insert(file)
                     #expect(try Data(contentsOf: file) == Data("/\(index)".utf8))
                 }

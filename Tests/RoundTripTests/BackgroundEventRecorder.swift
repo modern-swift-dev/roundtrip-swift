@@ -10,6 +10,7 @@
     @MainActor final class EventRecorder {
         private enum Event: Sendable {
             case downloaded(BackgroundHttpClient.BackgroundTask)
+            case uploaded(BackgroundHttpClient.BackgroundUpload)
             case failed(BackgroundHttpClient.BackgroundFailure)
         }
 
@@ -20,28 +21,35 @@
             let (events, continuation) = AsyncStream<Event>.makeStream()
             self.events = events
             client.$finishedTask.compactMap(\.self).sink { continuation.yield(.downloaded($0)) }.store(in: &cancellables)
+            client.$finishedUpload.compactMap(\.self).sink { continuation.yield(.uploaded($0)) }.store(in: &cancellables)
             client.$failedTask.compactMap(\.self).sink { continuation.yield(.failed($0)) }.store(in: &cancellables)
         }
 
-        /// Waits for the next failure, and returns its error.
-        func nextError() async throws -> ApiError {
+        func nextFailure() async throws -> BackgroundHttpClient.BackgroundFailure {
             guard case let .failed(failure) = try #require(await next()) else {
                 throw UnexpectedEvent()
             }
-            return failure.error
+            return failure
         }
 
-        /// Waits for the next download, and returns its file.
-        func nextFile() async throws -> URL {
+        func nextUpload() async throws -> BackgroundHttpClient.BackgroundUpload {
+            guard case let .uploaded(upload) = try #require(await next()) else {
+                throw UnexpectedEvent()
+            }
+            return upload
+        }
+
+        /// The test removes the file of the download.
+        func nextFinishedTask() async throws -> BackgroundHttpClient.BackgroundTask {
             guard case let .downloaded(download) = try #require(await next()) else {
                 throw UnexpectedEvent()
             }
-            return download.file
+            return download
         }
 
         /// Waits for the next download, removes its file and returns its content.
         func nextDownload() async throws -> String {
-            let file = try await nextFile()
+            let file = try await nextFinishedTask().file
             defer { try? FileManager.default.removeItem(at: file) }
             return try String(contentsOf: file, encoding: .utf8)
         }

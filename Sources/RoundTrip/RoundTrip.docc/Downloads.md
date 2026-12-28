@@ -32,7 +32,56 @@ Use ``BackgroundHttpClient`` when an Apple app needs system-managed background t
 
 `download` and `upload` throw `ApiError.invalidURL` unless the URL has an `http` or `https` scheme and a host. `upload` also throws `ApiError.fileNotFound` unless the file is readable and regular. A client starts transfers without an earliest date, but the system may hold back a discretionary transfer; pass `isDiscretionary: false` for transfers that should not wait.
 
-A transfer succeeds with a status from 200 to 299. Any other status, a transport error or a cancellation sets `failedTask` instead, with the reason as an ``ApiError``. The body of a failed download is discarded.
+A transfer succeeds with a status from 200 to 299. Any other status, a transport error or a cancellation sets `failedTask` instead, with the reason as an ``ApiError``. The body of the server's answer is in `finishedUpload.response.data` for an upload, and in the ``ApiResponse`` of `ApiError.invalidStatusCode` for a failed transfer.
+
+Subscribe with `sink`, which receives every event. `$finishedTask.values` skips events when several transfers finish together.
+
+## Match transfers after a relaunch
+
+Transfers continue while the app is not running. Give each one a `taskDescription` when you start it. The system keeps it, so after a relaunch it identifies the transfer in the events and in `runningTransfers()`. Check that list before you start a transfer again:
+
+```swift
+import Combine
+import Foundation
+import RoundTrip
+
+@MainActor final class ReportDownloads {
+    private let client = BackgroundHttpClient(name: "report-downloads")
+    private var cancellables: Set<AnyCancellable> = []
+    private var files: [String: URL] = [:]
+
+    init() {
+        client.$finishedTask.compactMap(\.self).sink { [weak self] download in
+            guard let reportID = download.taskDescription else {
+                return
+            }
+            self?.files[reportID] = download.file
+        }
+        .store(in: &cancellables)
+
+        client.$failedTask.compactMap(\.self).sink { failure in
+            print("Report \(failure.taskDescription ?? "?") failed: \(failure.error)")
+        }
+        .store(in: &cancellables)
+    }
+
+    func download(reportID: String, from url: URL) async throws {
+        let running = await client.runningTransfers()
+        guard files[reportID] == nil, !running.contains(where: { $0.taskDescription == reportID }) else {
+            return
+        }
+        _ = try client.download(urlRequest: url, taskDescription: reportID)
+    }
+
+    func cancel(reportID: String) async {
+        for transfer in await client.runningTransfers() where transfer.taskDescription == reportID {
+            transfer.cancel()
+        }
+    }
+}
+```
+
+Events also have the `taskIdentifier` of the task that `download` or `upload` returned, and the `originalURL` it started with. `requestURL` reflects redirects.
 
 ## Lifetime of a background client
 
@@ -43,7 +92,7 @@ Clients with the same name share one background session, which stays for the lif
 - An event that arrives while no client has the name goes to the next client that is created with it. Subscribe to the client right after you create it.
 - The first client with a name configures the session. The other parameters of later clients with that name have no effect until the app is launched again.
 
-Cancel a transfer explicitly by calling `cancel()` on the `URLSessionDownloadTask` or `URLSessionUploadTask` returned by the client.
+Cancel a transfer explicitly by calling `cancel()` on the `URLSessionDownloadTask` or `URLSessionUploadTask` returned by the client, or on a transfer from `runningTransfers()`.
 
 ## Finish background events
 

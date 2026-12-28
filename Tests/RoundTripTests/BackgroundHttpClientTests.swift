@@ -224,7 +224,8 @@
             #expect(task.countOfBytesClientExpectsToSend == 6)
         }
 
-        @Test func `transfer that ends without a request is logged`() throws {
+        /// Reading the log takes seconds, which would block the other tests on the main actor.
+        @Test nonisolated func `transfer that ends without a request is logged`() throws {
             let name = "BackgroundHttpClientTests.log.\(UUID())"
             let start = Date()
             let session = URLSession(configuration: .background(withIdentifier: name))

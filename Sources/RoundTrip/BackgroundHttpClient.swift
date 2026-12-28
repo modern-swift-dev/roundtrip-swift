@@ -29,6 +29,12 @@
         public struct BackgroundTask: Sendable {
             /// The identifier of the background session: the `name` passed to the client's initializer.
             public let sessionId: String
+            /// The identifier of the task, which is unique in the session and stays the same after a relaunch.
+            public let taskIdentifier: Int
+            /// The description that was given to the transfer when it started.
+            public let taskDescription: String?
+            /// The URL of the request the transfer started with.
+            public let originalURL: URL
             /// The URL of the task's current request, which reflects redirects.
             public let requestURL: URL
             /// The downloaded file, in the `<bundle identifier>-cache/downloads` folder of the caches directory.
@@ -40,10 +46,16 @@
         public struct BackgroundUpload: Sendable {
             /// The identifier of the background session: the `name` passed to the client's initializer.
             public let sessionId: String
+            /// The identifier of the task, which is unique in the session and stays the same after a relaunch.
+            public let taskIdentifier: Int
+            /// The description that was given to the transfer when it started.
+            public let taskDescription: String?
+            /// The URL of the request the transfer started with.
+            public let originalURL: URL
             /// The URL of the task's current request, which reflects redirects.
             public let requestURL: URL
 
-            /// The status and headers of the response. A background session does not provide its body.
+            /// The response, whose data is the body, or `nil` when the server sent none.
             public let response: ApiResponse
         }
 
@@ -51,12 +63,39 @@
         public struct BackgroundFailure: Sendable {
             /// The identifier of the background session: the `name` passed to the client's initializer.
             public let sessionId: String
+            /// The identifier of the task, which is unique in the session and stays the same after a relaunch.
+            public let taskIdentifier: Int
+            /// The description that was given to the transfer when it started.
+            public let taskDescription: String?
+            /// The URL of the request the transfer started with.
+            public let originalURL: URL
             /// The URL of the task's current request, which reflects redirects.
             public let requestURL: URL
 
-            /// `ApiError.invalidStatusCode` for a status outside `200..<300`, `ApiError.fileSystemError`
-            /// when a downloaded file cannot be saved, or the transfer error mapped to an `ApiError`.
+            /// `ApiError.invalidStatusCode` for a status outside `200..<300`, with the response and its body,
+            /// `ApiError.fileSystemError` when a downloaded file cannot be saved, or the transfer error mapped
+            /// to an `ApiError`.
             public let error: ApiError
+        }
+
+        /// A transfer that has not ended yet.
+        public struct RunningTransfer: Sendable {
+            /// The identifier of the background session: the `name` passed to the client's initializer.
+            public let sessionId: String
+            /// The identifier of the task, which is unique in the session and stays the same after a relaunch.
+            public let taskIdentifier: Int
+            /// The description that was given to the transfer when it started.
+            public let taskDescription: String?
+            /// The URL of the request the transfer started with.
+            public let originalURL: URL
+            /// The URL of the task's current request, which reflects redirects.
+            public let requestURL: URL
+            fileprivate let task: URLSessionTask
+
+            /// Cancels the transfer. ``BackgroundHttpClient/failedTask`` reports `ApiError.cancelled`.
+            public func cancel() {
+                task.cancel()
+            }
         }
 
         /// The session of this client's name.
@@ -165,19 +204,23 @@
         /// - parameter urlRequest: The URL request
         /// - parameter countOfBytesClientExpectsToSend: Byte size to send
         /// - parameter countOfBytesClientExpectsToReceive: Byte size to receive
+        /// - parameter taskDescription: A text that identifies the transfer in its events and in
+        ///   ``runningTransfers()``, also after a relaunch
         /// - returns: The URL Session Download Task
         /// - throws: `ApiError.invalidURL` unless the URL has an `http` or `https` scheme and a host, or an
         ///   error if the request cannot be built.
         public func download(
             urlRequest: any URLRequestConvertible,
             countOfBytesClientExpectsToSend: Int64 = NSURLSessionTransferSizeUnknown,
-            countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown
+            countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown,
+            taskDescription: String? = nil
         ) throws -> URLSessionDownloadTask {
 
             let request = try Self.buildRequest(urlRequest)
             let task = session.downloadTask(with: request)
             task.countOfBytesClientExpectsToSend = countOfBytesClientExpectsToSend
             task.countOfBytesClientExpectsToReceive = countOfBytesClientExpectsToReceive
+            task.taskDescription = taskDescription
             task.resume()
             return task
         }
@@ -188,6 +231,8 @@
         /// - parameter file: The File to upload
         /// - parameter countOfBytesClientExpectsToSend: Byte size to send when the file size is unavailable
         /// - parameter countOfBytesClientExpectsToReceive: Byte size expected in the response
+        /// - parameter taskDescription: A text that identifies the transfer in its events and in
+        ///   ``runningTransfers()``, also after a relaunch
         /// - returns: The URL Session Upload Task
         /// - throws: `ApiError.fileNotFound` unless the file is readable and regular, `ApiError.invalidURL`
         ///   unless the URL has an `http` or `https` scheme and a host, or an error if the request cannot
@@ -196,7 +241,8 @@
             request: any URLRequestConvertible,
             file: URL,
             countOfBytesClientExpectsToSend: Int64 = NSURLSessionTransferSizeUnknown,
-            countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown
+            countOfBytesClientExpectsToReceive: Int64 = NSURLSessionTransferSizeUnknown,
+            taskDescription: String? = nil
         ) throws -> URLSessionUploadTask {
             // The attributes of a symbolic link describe the link, not the file.
             let resolvedFile = file.resolvingSymlinksInPath()
@@ -209,8 +255,26 @@
             let task = session.uploadTask(with: request, fromFile: resolvedFile)
             task.countOfBytesClientExpectsToSend = size ?? countOfBytesClientExpectsToSend
             task.countOfBytesClientExpectsToReceive = countOfBytesClientExpectsToReceive
+            task.taskDescription = taskDescription
             task.resume()
             return task
+        }
+
+        /// The transfers of the session that have not ended, whichever client or launch of the app started them.
+        public func runningTransfers() async -> [RunningTransfer] {
+            await session.allTasks.compactMap { task in
+                guard task.state == .running || task.state == .suspended, let currentURL = task.currentRequest?.url else {
+                    return nil
+                }
+                return RunningTransfer(
+                    sessionId: sharedSession.delegate.name,
+                    taskIdentifier: task.taskIdentifier,
+                    taskDescription: task.taskDescription,
+                    originalURL: task.originalRequest?.url ?? currentURL,
+                    requestURL: currentURL,
+                    task: task
+                )
+            }
         }
 
         /// Builds a request a background session can send. The session reports no usable error for others.
@@ -232,7 +296,7 @@
         ///
         /// That session calls its delegate, not this method. For a `2xx` status, the file at `location` is
         /// moved into the caches directory and published in ``finishedTask``, or ``failedTask`` is set when
-        /// it cannot be moved. Other statuses are ignored here.
+        /// it cannot be moved. For other statuses, the file is kept as the body of the failure.
         public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
             sharedSession.delegate.urlSession(session, downloadTask: downloadTask, didFinishDownloadingTo: location)
         }
@@ -325,7 +389,7 @@
     }
 
     /// Reports how the transfers of a session end.
-    final class BackgroundSessionDelegate: NSObject, URLSessionDownloadDelegate {
+    final class BackgroundSessionDelegate: NSObject, URLSessionDownloadDelegate, URLSessionDataDelegate {
         /// How a transfer ended.
         enum Event: Sendable {
             case downloaded(BackgroundHttpClient.BackgroundTask)
@@ -341,8 +405,10 @@
             case finished
         }
 
-        private let name: String
+        let name: String
         private let round = Mutex(Round.open(completionHandler: nil))
+        /// The response bodies of the uploads and failed downloads that have not ended, by task identifier.
+        private let bodies = Mutex<[Int: Data]>([:])
         private let didFinish: @Sendable (Event) -> Void
 
         init(name: String, didFinish: @escaping @Sendable (Event) -> Void) {
@@ -388,14 +454,18 @@
 
         /// Why a transfer failed, or `nil` when it succeeded. `URLSession` reports no error for an
         /// HTTP error status.
-        static func failure(error: any Error?, response: URLResponse?) -> ApiError? {
+        static func failure(error: any Error?, response: URLResponse?, body: Data? = nil) -> ApiError? {
             if let error {
                 return error.asApiError
             }
             if let response = response as? HTTPURLResponse, !response.is2xx {
-                return .invalidStatusCode(response.statusCode, ApiResponse(data: nil, response: response))
+                return .invalidStatusCode(response.statusCode, ApiResponse(data: body, response: response))
             }
             return nil
+        }
+
+        func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            bodies.withLock { $0[dataTask.taskIdentifier, default: Data()].append(data) }
         }
 
         func urlSession(
@@ -407,8 +477,14 @@
             guard let currentURL = downloadTask.currentRequest?.url else {
                 return
             }
-            // `urlSession(_:task:didCompleteWithError:)` reports the failure.
+            // `urlSession(_:task:didCompleteWithError:)` reports the failure, with the body.
             guard Self.failure(error: nil, response: downloadTask.response) == nil else {
+                do {
+                    let body = try Data(contentsOf: location, options: .mappedIfSafe)
+                    bodies.withLock { $0[downloadTask.taskIdentifier] = body }
+                } catch {
+                    RoundTripSupport.log(error)
+                }
                 return
             }
             do {
@@ -416,24 +492,53 @@
                     .appendingPathComponent(UUID().uuidString)
                     .appendingPathExtension(currentURL.pathExtension)
                 try FileManager.default.moveItem(at: location, to: newFile)
-                didFinish(.downloaded(.init(sessionId: name, requestURL: currentURL, file: newFile)))
+                didFinish(.downloaded(.init(
+                    sessionId: name,
+                    taskIdentifier: downloadTask.taskIdentifier,
+                    taskDescription: downloadTask.taskDescription,
+                    originalURL: downloadTask.originalRequest?.url ?? currentURL,
+                    requestURL: currentURL,
+                    file: newFile
+                )))
             } catch {
                 RoundTripSupport.log(error)
-                didFinish(.failed(.init(sessionId: name, requestURL: currentURL, error: .fileSystemError)))
+                didFinish(.failed(.init(
+                    sessionId: name,
+                    taskIdentifier: downloadTask.taskIdentifier,
+                    taskDescription: downloadTask.taskDescription,
+                    originalURL: downloadTask.originalRequest?.url ?? currentURL,
+                    requestURL: currentURL,
+                    error: .fileSystemError
+                )))
             }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
             openRound()
+            let body = bodies.withLock { $0.removeValue(forKey: task.taskIdentifier) }
             guard let currentURL = task.currentRequest?.url else {
                 RoundTripSupport.log(error ?? URLError(.unknown), message: "Transfer \(task.taskIdentifier) of \(name) ended without a request")
                 return
             }
-            if let failure = Self.failure(error: error, response: task.response) {
+            if let failure = Self.failure(error: error, response: task.response, body: body) {
                 RoundTripSupport.log(failure, message: "\(task.currentRequest?.httpMethod ?? "??") \(currentURL.path)")
-                didFinish(.failed(.init(sessionId: name, requestURL: currentURL, error: failure)))
+                didFinish(.failed(.init(
+                    sessionId: name,
+                    taskIdentifier: task.taskIdentifier,
+                    taskDescription: task.taskDescription,
+                    originalURL: task.originalRequest?.url ?? currentURL,
+                    requestURL: currentURL,
+                    error: failure
+                )))
             } else if task is URLSessionUploadTask {
-                didFinish(.uploaded(.init(sessionId: name, requestURL: currentURL, response: ApiResponse(data: nil, response: task.response))))
+                didFinish(.uploaded(.init(
+                    sessionId: name,
+                    taskIdentifier: task.taskIdentifier,
+                    taskDescription: task.taskDescription,
+                    originalURL: task.originalRequest?.url ?? currentURL,
+                    requestURL: currentURL,
+                    response: ApiResponse(data: body, response: task.response)
+                )))
             }
         }
 
