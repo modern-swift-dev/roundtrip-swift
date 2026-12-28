@@ -13,7 +13,8 @@
     /// A minimal HTTP/1.1 and WebSocket server on the loopback interface.
     ///
     /// It uses POSIX sockets, so the same tests run on Linux and Apple platforms. Each connection
-    /// runs the handler on its own thread with blocking I/O, and closes when the handler returns.
+    /// runs the handler on its own thread with blocking I/O, and closes when the handler returns,
+    /// unless the handler responds with `keepsAlive`.
     package final class LoopbackServer: Sendable {
         package typealias Handler = @Sendable (LoopbackRequest, LoopbackConnection) throws -> Void
 
@@ -130,10 +131,12 @@
                 close(connection.descriptor)
             }
             do {
-                guard let request = try connection.readRequest() else {
-                    return
-                }
-                try handler(request, connection)
+                repeat {
+                    guard let request = try connection.readRequest() else {
+                        return
+                    }
+                    try handler(request, connection)
+                } while connection.keepsAlive
             } catch {
                 // The peer closed the connection, or the server stopped.
             }
@@ -181,6 +184,8 @@
         let descriptor: Int32
         private var buffer = Data()
         private let writeLock = NSLock()
+        /// Whether the connection waits for another request once the handler returns.
+        fileprivate private(set) var keepsAlive = false
 
         init(descriptor: Int32) {
             self.descriptor = descriptor
@@ -189,22 +194,28 @@
         // MARK: HTTP
 
         /// Writes a complete response.
-        package func respond(status: Int, headers: [String: String] = [:], body: Data = Data()) throws {
+        /// - parameter keepsAlive: Whether the connection serves another request afterwards
+        package func respond(status: Int, headers: [String: String] = [:], body: Data = Data(), keepsAlive: Bool = false) throws {
+            self.keepsAlive = keepsAlive
             var headers = headers
             headers["Content-Length"] = "\(body.count)"
-            headers["Connection"] = "close"
-            try writeHead(status: status, headers: headers)
-            try write(body)
+            headers["Connection"] = keepsAlive ? "keep-alive" : "close"
+            // One write: on a kept connection, a second one would wait for the client to acknowledge the first.
+            try write(Self.head(status: status, headers: headers) + body)
         }
 
         /// Writes the head of a response whose body ends when the connection closes.
         package func writeHead(status: Int, headers: [String: String]) throws {
-            var head = "HTTP/1.1 \(status) \(Self.reason(for: status))\r\n"
+            try write(Self.head(status: status, headers: headers))
+        }
+
+        private static func head(status: Int, headers: [String: String]) -> Data {
+            var head = "HTTP/1.1 \(status) \(reason(for: status))\r\n"
             for (name, value) in headers {
                 head += "\(name): \(value)\r\n"
             }
             head += "\r\n"
-            try write(Data(head.utf8))
+            return Data(head.utf8)
         }
 
         package func write(_ data: Data) throws {

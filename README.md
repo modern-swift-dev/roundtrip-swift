@@ -17,7 +17,8 @@ On Linux, the async API is available: `HttpClient`, `RestClient`, `NetworkServic
 Linux differs in these ways:
 
 - RoundTrip logs errors to standard error instead of `os.Logger`, and logs no debug messages.
-- Each server-sent event stream runs on its own `URLSession`, made from the configuration of the client's session, and each WebSocket connection on its own connection. `invalidate()`, `cancelAll()` and releasing the client do not close them. Cancel the iterating task, or release the stream or connection, to close it.
+- Keep every `HttpClient`, `RestClient` and `NetworkService`, and the `session` of your own `NetworkServiceProtocol` types, for the life of the process. FoundationNetworking aborts the process when it releases a `URLSession` that holds an idle HTTPS connection, which any HTTPS call can leave behind. Releasing a client releases its sessions, and `invalidate(recreate: true)` replaces one. RoundTrip can't prevent this. Opening and ending any number of event streams on one client is safe.
+- The server-sent event streams of a client share a second `URLSession`, made from the configuration of the client's session, and each WebSocket connection runs on its own connection. `invalidate()`, `cancelAll()` and releasing the client do not close them. Cancel the iterating task, or release the stream or connection, to close it.
 - `WebSocketConnection` runs on [SwiftNIO](https://github.com/apple/swift-nio) rather than `URLSession`, because FoundationNetworking hands WebSockets to libcurl, which some distributions build without WebSocket support. From the session configuration it applies `httpAdditionalHeaders` and `timeoutIntervalForRequest`, which limits the handshake, but not proxies, cookies or the session delegate. TLS validates the server against the system's trust store.
 - An HTTPS server whose certificate is not trusted is reported as `ApiError.networkUnreachable` or `ApiError.unknown`, not `insecureConnection`. `WebSocketConnection` does report `insecureConnection`.
 - `URLSessionWebSocketTask.CloseCode` cannot represent a close code it does not name, such as an application code from 4000 to 4999, so `WebSocketConnection.closeCode` reports such a code as `unsupportedData`.
@@ -59,11 +60,13 @@ struct User: Decodable {
     let name: String
 }
 
+let client = HttpClient()
+
 func loadUser() async throws -> User {
     let request = URLRequestBuilder(string: "https://example.com/users/42")!
         .setMethod(.get)
 
-    let response = try await HttpClient().execute(request: request)
+    let response = try await client.execute(request: request)
     try response.checkForStatusCodeValidity(validStatusCode: [200])
 
     guard let user = response.payloadAs(User.self) else {
@@ -103,14 +106,15 @@ struct User: Decodable {
     let name: String
 }
 
+let rest = RestClient(
+    baseURLProvider: APIBaseURL(),
+    apiKeyProvider: NoAPIKey(),
+    service: NetworkService(),
+    headerProvider: nil,
+    errorSubject: PassthroughSubject<ApiError, Never>()
+)
+
 func loadUser() async throws -> User {
-    let rest = RestClient(
-        baseURLProvider: APIBaseURL(),
-        apiKeyProvider: NoAPIKey(),
-        service: NetworkService(),
-        headerProvider: nil,
-        errorSubject: PassthroughSubject<ApiError, Never>()
-    )
     let result: ApiOperationResult<User> = try await rest.execute(request: UserRequest(id: 42))
     return result.value
 }

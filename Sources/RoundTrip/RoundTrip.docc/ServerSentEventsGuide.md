@@ -5,8 +5,9 @@
 Open a `text/event-stream` response with ``HttpClient/serverSentEvents(request:)``. The method returns once the response headers arrive. Iterate the result to receive each ``ServerSentEvent`` as the server sends it.
 
 ```swift
+let client = HttpClient()
 let request = URLRequestBuilder(string: "https://example.com/updates")!
-let events = try await HttpClient().serverSentEvents(request: request)
+let events = try await client.serverSentEvents(request: request)
 
 for try await event in events where event.event == "update" {
     print(event.data)
@@ -24,8 +25,14 @@ let resume = URLRequestBuilder(string: "https://example.com/updates")!
 if let id = lastEvent.id {
     resume.addHeader("Last-Event-ID", value: id)
 }
-let resumed = try await HttpClient().serverSentEvents(request: resume)
+let resumed = try await client.serverSentEvents(request: resume)
 ```
+
+## Linux
+
+Keep one ``HttpClient`` for the life of the process, and open all streams on it. Foundation aborts the process when it releases a `URLSession` that holds an idle HTTPS connection, and releasing a client releases its sessions. ``HttpClient/invalidate(recreate:)`` with `recreate: true` releases one, too.
+
+The streams of a client run beside its session, so `invalidate()` does not close open streams. Cancel the iterating task, or release the stream, to close it.
 
 ## REST clients
 

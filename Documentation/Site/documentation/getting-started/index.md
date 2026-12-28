@@ -27,7 +27,7 @@ Add `RoundTrip` for direct HTTP operations. Add `RoundTripREST` when requests sh
 .product(name: "RoundTripREST", package: "roundtrip-swift")
 ```
 
-RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux.
+RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, keep each client for the life of the process: Foundation can abort the process when a client is released after an HTTPS call.
 
 ## Construct a request
 

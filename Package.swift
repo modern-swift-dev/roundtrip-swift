@@ -85,9 +85,14 @@ let package = Package(
             dependencies: ["RoundTrip"],
             swiftSettings: strictConcurrencySettings
         ),
-        // A loopback HTTP and WebSocket server for the tests. No product exposes it.
+        // A loopback HTTP, HTTPS and WebSocket server for the tests. No product exposes it.
         .target(
             name: "LoopbackTestSupport",
+            dependencies: [
+                .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.linux])),
+                .product(name: "NIOPosix", package: "swift-nio", condition: .when(platforms: [.linux])),
+                .product(name: "NIOSSL", package: "swift-nio-ssl", condition: .when(platforms: [.linux]))
+            ],
             path: "Tests/LoopbackTestSupport",
             swiftSettings: strictConcurrencySettings
         ),

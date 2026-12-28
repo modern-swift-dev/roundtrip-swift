@@ -7,8 +7,7 @@ import Foundation
     /// The bytes of a response body, delivered as they arrive.
     ///
     /// swift-corelibs-foundation has no `URLSession.AsyncBytes`, and it delivers body chunks only to
-    /// a session delegate. Each body therefore streams on its own session, made from the
-    /// configuration of the session that was asked for it. The session ends with its transfer.
+    /// a session delegate. The bodies of a client therefore stream on a ``BodyStreamSession``.
     ///
     /// Releasing the sequence and its iterators cancels the transfer, as `URLSession.AsyncBytes` does.
     package struct ResponseBodyBytes: AsyncSequence, Sendable {
@@ -77,17 +76,75 @@ import Foundation
         }
     }
 
-    /// Receives the callbacks of one body transfer on its own session.
-    private final class ResponseBodyDelegate: NSObject, URLSessionDataDelegate, Sendable {
-        private let response = Mutex<CheckedContinuation<URLResponse, any Error>?>(nil)
-        private let chunks: AsyncThrowingStream<Data, any Error>.Continuation
+    /// The session that streams the response bodies of a client.
+    ///
+    /// FoundationNetworking aborts the process when it releases a session that holds an idle TLS
+    /// connection. All bodies therefore share one session, which lives as long as the client. Releasing
+    /// it lets the open streams finish.
+    package final class BodyStreamSession: Sendable {
+        private let router = BodyStreamRouter()
+        private let session = Mutex<URLSession?>(nil)
 
-        init(chunks: AsyncThrowingStream<Data, any Error>.Continuation) {
-            self.chunks = chunks
+        init() {}
+
+        deinit {
+            // A session retains its delegate until it is invalidated.
+            session.withLock { $0?.finishTasksAndInvalidate() }
         }
 
-        func start(_ continuation: CheckedContinuation<URLResponse, any Error>) {
-            response.withLock { $0 = continuation }
+        /// Creates a task that reports to `receiver`.
+        /// - parameter configuration: The configuration of the client, which the first task sets.
+        fileprivate func task(
+            for request: URLRequest,
+            configuration: URLSessionConfiguration,
+            receiver: ResponseBodyReceiver
+        ) -> URLSessionDataTask {
+            let task = session.withLock { session in
+                let current = session ?? makeSession(configuration)
+                session = current
+                return current.dataTask(with: request)
+            }
+            router.add(receiver, for: task)
+            return task
+        }
+
+        private func makeSession(_ configuration: URLSessionConfiguration) -> URLSession {
+            let copy = configuration.copy() as? URLSessionConfiguration ?? configuration
+            // No limit: a stream keeps its connection, so the default of 6 would block the seventh one.
+            copy.httpMaximumConnectionsPerHost = 0
+            return URLSession(configuration: copy, delegate: router, delegateQueue: nil)
+        }
+
+        // MARK: Sessions without a client
+
+        private struct Entry {
+            weak var session: URLSession?
+            let streams: BodyStreamSession
+        }
+
+        private static let entries = Mutex<[Entry]>([])
+
+        /// The stream session that goes with a session RoundTrip does not own. It lives at least as long.
+        static func shared(for session: URLSession) -> BodyStreamSession {
+            entries.withLock { entries in
+                entries.removeAll { $0.session == nil }
+                if let entry = entries.first(where: { $0.session === session }) {
+                    return entry.streams
+                }
+                let streams = BodyStreamSession()
+                entries.append(Entry(session: session, streams: streams))
+                return streams
+            }
+        }
+    }
+
+    /// Passes the callbacks of a session to the receiver of each task.
+    private final class BodyStreamRouter: NSObject, URLSessionDataDelegate, Sendable {
+        private let receivers = Mutex<[Int: ResponseBodyReceiver]>([:])
+
+        /// Call it before the task can report anything.
+        func add(_ receiver: ResponseBodyReceiver, for task: URLSessionTask) {
+            receivers.withLock { $0[task.taskIdentifier] = receiver }
         }
 
         func urlSession(
@@ -102,30 +159,86 @@ import Foundation
 
         func urlSession(
             _: URLSession,
-            dataTask _: URLSessionDataTask,
+            dataTask: URLSessionDataTask,
             didReceive response: URLResponse,
             completionHandler: @Sendable @escaping (URLSession.ResponseDisposition) -> Void
         ) {
             completionHandler(.allow)
-            takeResponse()?.resume(returning: response)
+            receivers.withLock { $0[dataTask.taskIdentifier] }?.receive(response)
         }
 
-        func urlSession(_: URLSession, dataTask _: URLSessionDataTask, didReceive data: Data) {
-            chunks.yield(data)
+        func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            receivers.withLock { $0[dataTask.taskIdentifier] }?.receive(data)
         }
 
-        func urlSession(_ session: URLSession, task _: URLSessionTask, didCompleteWithError error: any Error?) {
-            takeResponse()?.resume(throwing: error ?? URLError(.badServerResponse))
-            chunks.finish(throwing: error)
-            // A session retains its delegate until it is invalidated.
-            session.finishTasksAndInvalidate()
+        func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
+            receivers.withLock { $0.removeValue(forKey: task.taskIdentifier) }?.finish(error)
+        }
+    }
+
+    /// Receives the response and body of one task.
+    final class ResponseBodyReceiver: Sendable {
+        private enum Head {
+            case pending
+            case awaited(CheckedContinuation<URLResponse, any Error>)
+            case received(Result<URLResponse, any Error>)
         }
 
-        private func takeResponse() -> CheckedContinuation<URLResponse, any Error>? {
-            response.withLock { continuation in
-                defer { continuation = nil }
-                return continuation
+        private let head = Mutex(Head.pending)
+        private let continuation: AsyncThrowingStream<Data, any Error>.Continuation
+
+        /// The body, as it arrives.
+        let chunks: AsyncThrowingStream<Data, any Error>
+
+        init() {
+            (chunks, continuation) = AsyncThrowingStream.makeStream()
+        }
+
+        /// Waits for the response headers. Call it once.
+        /// - throws: The error of a task that ended without them, even before this call.
+        func response() async throws -> URLResponse {
+            try await withCheckedThrowingContinuation { continuation in
+                let result: Result<URLResponse, any Error>? = head.withLock { head in
+                    if case let .received(result) = head {
+                        return result
+                    }
+                    head = .awaited(continuation)
+                    return nil
+                }
+                if let result {
+                    continuation.resume(with: result)
+                }
             }
+        }
+
+        func receive(_ response: URLResponse) {
+            settle(.success(response))
+        }
+
+        func receive(_ data: Data) {
+            continuation.yield(data)
+        }
+
+        func finish(_ error: any Error?) {
+            settle(.failure(error ?? URLError(.badServerResponse)))
+            continuation.finish(throwing: error)
+        }
+
+        private func settle(_ result: Result<URLResponse, any Error>) {
+            let continuation: CheckedContinuation<URLResponse, any Error>? = head.withLock { head in
+                switch head {
+                    case .pending:
+                        // The task ended before anyone waited for it.
+                        head = .received(result)
+                        return nil
+                    case let .awaited(continuation):
+                        head = .received(result)
+                        return continuation
+                    case .received:
+                        return nil
+                }
+            }
+            continuation?.resume(with: result)
         }
     }
 
@@ -138,23 +251,13 @@ import Foundation
         /// - throws: The transfer error, `URLError.cancelled` when the calling task is cancelled
         ///   before the headers arrive included.
         func responseBodyBytes(for request: URLRequest) async throws -> (ResponseBodyBytes, URLResponse) {
-            let (chunks, chunksContinuation) = AsyncThrowingStream.makeStream(of: Data.self)
-            let delegate = ResponseBodyDelegate(chunks: chunksContinuation)
-            let configuration = try withSession(\.configuration)
-            let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-            let task = session.dataTask(with: request)
-            chunksContinuation.onTermination = { termination in
-                if case .cancelled = termination {
-                    task.cancel()
-                }
-            }
-            let transfer = Transfer(task: task, chunks: chunks)
+            let receiver = ResponseBodyReceiver()
+            let task = try bodyStreams.task(for: request, configuration: withSession(\.configuration), receiver: receiver)
+            let transfer = Transfer(task: task, chunks: receiver.chunks)
 
             let response = try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { continuation in
-                    delegate.start(continuation)
-                    task.resume()
-                }
+                task.resume()
+                return try await receiver.response()
             } onCancel: {
                 task.cancel()
             }

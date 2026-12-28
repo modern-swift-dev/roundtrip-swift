@@ -31,9 +31,33 @@ package final class SessionOwner: Sendable {
 
     private let state: Mutex<State>
 
-    package init(_ session: URLSession) {
-        state = Mutex(State(session: session))
-    }
+    #if canImport(FoundationNetworking)
+        /// Streams response bodies. It outlasts every session of this owner, so that invalidating the
+        /// client does not end its open streams.
+        let bodyStreams: BodyStreamSession
+
+        package init(_ session: URLSession) {
+            state = Mutex(State(session: session))
+            bodyStreams = BodyStreamSession()
+        }
+
+        /// Creates tasks on a session that a type outside of RoundTrip owns.
+        ///
+        /// Owners of the same session share what must live as long as the session.
+        package init(borrowing session: URLSession) {
+            state = Mutex(State(session: session))
+            bodyStreams = .shared(for: session)
+        }
+    #else
+        package init(_ session: URLSession) {
+            state = Mutex(State(session: session))
+        }
+
+        /// Creates tasks on a session that a type outside of RoundTrip owns.
+        package convenience init(borrowing session: URLSession) {
+            self.init(session)
+        }
+    #endif
 
     /// The current session, which may be invalidated. Create tasks with ``withSession(_:)`` instead.
     var session: URLSession {

@@ -12,9 +12,11 @@ struct Profile: Decodable {
     let name: String
 }
 
+let client = HttpClient()
+
 func loadProfile() async throws -> Profile {
     let request = URLRequestBuilder(string: "https://example.com/profile")!
-    let response = try await HttpClient().execute(request: request)
+    let response = try await client.execute(request: request)
     try response.checkForStatusCodeValidity(validStatusCode: [200])
 
     guard let profile = response.payloadAs(Profile.self) else {

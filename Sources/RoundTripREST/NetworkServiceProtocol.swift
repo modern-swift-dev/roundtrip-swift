@@ -102,7 +102,7 @@ public protocol NetworkServiceProtocol: Sendable {
 public extension NetworkServiceProtocol {
     /// Opens a server-sent events stream on ``session`` without access-token refresh.
     func serverSentEvents(request: URLRequest, validStatusCode: [Int]) async throws -> ServerSentEvents {
-        let (bytes, response) = try await SessionOwner(session).serverSentEventBytes(for: request)
+        let (bytes, response) = try await SessionOwner(borrowing: session).serverSentEventBytes(for: request)
         return try await ServerSentEvents(
             bytes: bytes,
             response: response,

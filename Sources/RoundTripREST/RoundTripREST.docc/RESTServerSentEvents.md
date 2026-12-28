@@ -36,6 +36,12 @@ The client does not reconnect, and `ServerSentEvent.retry` is informational. To 
 let resumed = try await client.serverSentEvents(request: UpdatesRequest(lastEventID: lastEvent.id))
 ```
 
+## Linux
+
+Keep one ``NetworkService`` for the life of the process, and open all streams on it. Foundation aborts the process when it releases a `URLSession` that holds an idle HTTPS connection, and releasing a service releases its sessions. The same goes for the `session` of your own ``NetworkServiceProtocol`` type.
+
+The streams of a service run beside its session, so ``NetworkService/invalidate()``, ``NetworkService/cancelAll()`` and releasing the service do not close open streams. Cancel the iterating task, or release the stream, to close it.
+
 ## Custom network services
 
 ``NetworkServiceProtocol`` provides a default ``NetworkServiceProtocol/serverSentEvents(request:validStatusCode:)`` that streams on the conformer's `session` without refreshing access tokens. Implement the method to add your own refresh or retry behavior.

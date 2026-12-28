@@ -2,7 +2,7 @@
 
 [Documentation index](<doc:RoundTrip>)
 
-RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, the Combine API, `WSSClient`, `BackgroundHttpClient` and `ServerTrustPolicy` are unavailable, and `WebSocketConnection` runs on SwiftNIO. The README lists the differences.
+RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, the Combine API, `WSSClient`, `BackgroundHttpClient` and `ServerTrustPolicy` are unavailable, and `WebSocketConnection` runs on SwiftNIO. Keep clients for the life of the process there, because Foundation can abort the process when one is released after an HTTPS call. The README lists the differences.
 
 Add RoundTrip to a Swift Package Manager manifest:
 
@@ -20,10 +20,12 @@ Create a request and execute it with `HttpClient` from an `async` function:
 ```swift
 import RoundTrip
 
+let client = HttpClient()
+
 func checkStatus() async throws {
     let request = URLRequestBuilder(string: "https://example.com/status")!
         .setMethod(.get)
-    let response = try await HttpClient().execute(request: request)
+    let response = try await client.execute(request: request)
     try response.checkForStatusCodeValidity(validStatusCode: [200])
 }
 ```
