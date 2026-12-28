@@ -51,6 +51,10 @@ A redirect that leaves the origin of the request (its scheme, host and port) dro
 
 If an API redirects to another server that needs a credential, call that server directly. The same goes for a base URL that redirects from `http` to `https`: use the `https` address. RoundTrip's Async requests article lists what `URLSession` decides itself.
 
+## Localized data
+
+``LocalizedData`` is an object whose `values` holds the values by language code, such as `{"values": {"en": "Hello", "fr": "Bonjour"}}`.
+
 ## WebSocket events
 
 Use ``RestClient/webSocket(request:)`` in new code. The WebSockets article covers it.

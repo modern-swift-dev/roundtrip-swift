@@ -9,6 +9,9 @@ import Foundation
 /// data[.init("en")] = "Hello"
 /// data[.init("fr")] = "Bonjour"
 /// ```
+///
+/// In JSON, `values` holds the values by language code identifier, such as
+/// `{"values": {"en": "Hello", "fr": "Bonjour"}}`. Decoding does not validate the identifiers.
 public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable, Sendable, ExpressibleByDictionaryLiteral, Equatable {
 
     /// The language code that a value is stored under.
@@ -52,16 +55,8 @@ public struct LocalizedData<ValueType: Codable & Sendable & Equatable>: Codable,
         }
     }
 
-    /// Encodes an object whose keys are language code identifiers, such as `{"en": "Hello"}`.
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(data)
-    }
-
-    /// Decodes an object whose keys are language code identifiers. The keys are not validated.
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        data = try container.decode([String: ValueType].self)
+    private enum CodingKeys: String, CodingKey {
+        case data = "values"
     }
 
     /// Access or set value for a specific language code

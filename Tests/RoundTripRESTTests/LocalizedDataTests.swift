@@ -21,13 +21,14 @@ import Testing
     }
 
     @Test func `encodes and decodes`() throws {
-        let json = #"{"en":"Hello","fr":"Bonjour"}"#
+        let json = #"{"values":{"en":"Hello","fr":"Bonjour"}}"#
         let encoded = try #require(json.data(using: .utf8))
         let decoded = try JSONDecoder().decode(LocalizedData<String>.self, from: encoded)
         #expect(decoded[.init("en")] == "Hello")
         #expect(decoded[.init("fr")] == "Bonjour")
-        let roundTripped = try JSONDecoder().decode(LocalizedData<String>.self, from: JSONEncoder().encode(decoded))
-        #expect(roundTripped == decoded)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(try String(bytes: encoder.encode(decoded), encoding: .utf8) == json)
     }
 
     @Test func `supports other value types`() throws {
