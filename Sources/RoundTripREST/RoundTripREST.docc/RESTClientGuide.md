@@ -97,7 +97,9 @@ Send after `connected`. A message sent while the client is not connected publish
 
 `upload(request:fileUrl:progress:validStatusCode:)` and `postMultipart(request:progress:validStatusCode:)` return a decoded `ApiOperationResult`, or an `ApiResponse` when the response has no body or is not JSON.
 
-`postMultipart` keeps the method and `Accept` header of the request, so it also sends `PUT` and `PATCH` uploads. A request that sets neither is sent as `POST` and accepts `application/json`.
+`postMultipart` keeps the method and `Accept` header of the request, so it also sends `PUT` and `PATCH` uploads. A request that sets neither is sent as `POST` and accepts `application/json`. `upload` keeps the method too, and sends a `GET` request as `POST`.
+
+An upload times out after one hour by default. Set `timeoutInterval` on the request to change that. The value 60 is the default of every request, so it counts as not set.
 
 ## Multipart cleanup
 

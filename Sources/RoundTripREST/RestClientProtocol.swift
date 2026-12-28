@@ -95,6 +95,9 @@ public protocol RestClientProtocol: Sendable {
     ) async throws -> ApiResponse
 
     /// Uploads a file and decodes the response
+    ///
+    /// A `GET` request is sent as `POST`. The upload times out after the `timeoutInterval` of the
+    /// request, or after one hour when that has its default of 60 seconds.
     /// - Parameters:
     ///   - request: The request containing upload details
     ///   - fileUrl: Local URL of file to upload
@@ -110,6 +113,9 @@ public protocol RestClientProtocol: Sendable {
     ) async throws -> ApiOperationResult<ResponseType>
 
     /// Uploads a file without decoding the response
+    ///
+    /// A `GET` request is sent as `POST`. The upload times out after the `timeoutInterval` of the
+    /// request, or after one hour when that has its default of 60 seconds.
     /// - Parameters:
     ///   - request: The request containing upload details
     ///   - fileUrl: Local URL of file to upload
@@ -127,7 +133,8 @@ public protocol RestClientProtocol: Sendable {
     /// Executes a multipart form request and decodes the response
     ///
     /// The method and `Accept` header of the request are kept. A request that sets neither is sent
-    /// as `POST` and accepts `application/json`.
+    /// as `POST` and accepts `application/json`. The upload times out after the `timeoutInterval` of
+    /// the request, or after one hour when that has its default of 60 seconds.
     /// - Parameters:
     ///   - request: The multipart request specification
     ///   - progress: Optional progress tracking
@@ -143,7 +150,8 @@ public protocol RestClientProtocol: Sendable {
     /// Executes a multipart form request without decoding the response
     ///
     /// The method and `Accept` header of the request are kept. A request that sets neither is sent
-    /// as `POST` and accepts `application/json`.
+    /// as `POST` and accepts `application/json`. The upload times out after the `timeoutInterval` of
+    /// the request, or after one hour when that has its default of 60 seconds.
     /// - Parameters:
     ///   - request: The multipart request specification
     ///   - progress: Optional progress tracking
@@ -199,14 +207,15 @@ public extension RestClientProtocol {
 public extension RestClientProtocol {
     /// Uploads a file through ``networkService`` without decoding the response.
     ///
-    /// The request gets the base URL and default headers from ``createRequest(_:)``.
+    /// The request gets the base URL and default headers from ``createRequest(_:)``. A `GET` request
+    /// is sent as `POST`, and the upload has one hour unless the request changes its `timeoutInterval`.
     func upload(
         request: some URLRequestConvertible,
         fileUrl: URL,
         progress: Progress?,
         validStatusCode: [Int]
     ) async throws -> ApiResponse {
-        let response = try await networkService.upload(request: createRequest(request), fileUrl: fileUrl, timeout: 3600, progress: progress)
+        let response = try await networkService.upload(createRequest(request), fileUrl: fileUrl, progress: progress)
         try response.checkForStatusCodeValidity(validStatusCode: validStatusCode)
         return response
     }
@@ -218,6 +227,16 @@ public extension RestClientProtocol {
     /// The request gets the base URL and default headers from ``createRequest(_:)``.
     func webSocket(request: some URLRequestConvertible) async throws -> WebSocketConnection {
         try await networkService.webSocket(request: createRequest(request))
+    }
+}
+
+extension NetworkServiceProtocol {
+    /// Uploads a file for a REST client: as `POST` unless the request has another method that can have
+    /// a body, and with the timeout of the request.
+    func upload(_ request: URLRequest, fileUrl: URL, progress: Progress?) async throws -> ApiResponse {
+        var request = request
+        request.postUnlessMethodIsSet()
+        return try await upload(request: request, fileUrl: fileUrl, timeout: request.uploadTimeout, progress: progress)
     }
 }
 

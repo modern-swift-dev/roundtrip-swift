@@ -59,6 +59,19 @@
         }
     }
 
+    private struct RESTTimedMultipartRequest: URLRequestConvertible, MultipartBodyConvertible {
+        let request: URLRequest
+        let body: MultipartBody
+
+        func buildRequest(baseUrl _: URL?, encoder _: JSONEncoder) throws -> URLRequest {
+            request
+        }
+
+        func multiPartBody(encoder _: JSONEncoder) throws -> MultipartBody {
+            body
+        }
+    }
+
     private final class RESTStubNetworkService: NetworkServiceProtocol, @unchecked Sendable {
         let httpHeaders = Empty<[AnyHashable: Any], Never>().eraseToAnyPublisher()
         let session = URLSession(configuration: .ephemeral)
@@ -67,20 +80,23 @@
         var multipartResponse = ApiResponse(status: 201)
         private(set) var uploadedRequest: URLRequest?
         private(set) var multipartRequest: URLRequest?
+        private(set) var timeouts: [TimeInterval] = []
         func execute(request _: URLRequest) async throws -> ApiResponse {
             executeResponse
         }
 
-        func upload(request: URLRequest, fileUrl _: URL, timeout _: TimeInterval, progress _: Progress?) async throws -> ApiResponse {
+        func upload(request: URLRequest, fileUrl _: URL, timeout: TimeInterval, progress _: Progress?) async throws -> ApiResponse {
+            timeouts.append(timeout)
             uploadedRequest = request; return uploadResponse
         }
 
         func multiPartUpload(
             request: URLRequest,
             body _: MultipartBody,
-            timeout _: TimeInterval,
+            timeout: TimeInterval,
             progress _: Progress?
         ) async throws -> ApiResponse {
+            timeouts.append(timeout)
             multipartRequest = request; return multipartResponse
         }
 
@@ -133,6 +149,22 @@
             let built = try restClient.createRequest(#require(URLRequestBuilder(url: url)))
             #expect(built.value(forHTTPHeaderField: "Accept") == "application/json")
             #expect(built.value(forHTTPHeaderField: "X-Test") == "default")
+        }
+
+        @Test(arguments: [(nil, 3600), (60, 3600), (90, 90), (7200, 7200)] as [(TimeInterval?, TimeInterval)])
+        func `uploads have an hour unless the request sets a timeout`(requested: TimeInterval?, expected: TimeInterval) async throws {
+            let stub = RESTStubNetworkService()
+            let restClient = client(service: stub)
+            var request = try URLRequest(url: #require(URL(string: "https://rest-client.example.com/upload")))
+            if let requested {
+                request.timeoutInterval = requested
+            }
+            let body = try #require(try MultipartBody.Builder()).addBinaryPart("name", data: Data("value".utf8)).build()
+
+            let _: ApiResponse = try await restClient.upload(request: request, fileUrl: URL(fileURLWithPath: "/unused"))
+            let _: ApiResponse = try await restClient.postMultipart(request: RESTTimedMultipartRequest(request: request, body: body))
+
+            #expect(stub.timeouts == [expected, expected])
         }
 
         @Test func `executes raw and decodable responses`() async throws {

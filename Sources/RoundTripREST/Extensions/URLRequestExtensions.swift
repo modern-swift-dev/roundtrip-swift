@@ -249,14 +249,26 @@ public extension URLRequest {
     /// `GET`, the method of a new request, and `Accept: */*`, which `URLRequestBuilder` adds to
     /// every request, count as not set.
     internal mutating func multipartHeaders(for body: MultipartBody) {
-        if httpMethod == nil || httpMethod == "GET" {
-            post()
-        }
+        postUnlessMethodIsSet()
         let accept = value(forHTTPHeaderField: "Accept")
         if accept == nil || accept == URLRequestBuilder.MimeType.any.rawValue {
             acceptJson()
         }
         self = body.apply(self)
+    }
+
+    /// Set the method of an upload to POST where the request has none of its own. `GET`, the method
+    /// of a new request, counts as not set and can't have a body.
+    internal mutating func postUnlessMethodIsSet() {
+        if httpMethod == nil || httpMethod == "GET" {
+            post()
+        }
+    }
+
+    /// The timeout of an upload: one hour, unless the request changed its `timeoutInterval` from the
+    /// default of 60 seconds
+    internal var uploadTimeout: TimeInterval {
+        timeoutInterval == 60 ? 3600 : timeoutInterval
     }
 
 }

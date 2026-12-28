@@ -273,6 +273,10 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     }
 
     /// Upload a file
+    ///
+    /// The method of the request is kept, but `GET`, which every new request has, is sent as `POST`.
+    /// The upload times out after the `timeoutInterval` of the request, or after one hour when that
+    /// has its default of 60 seconds.
     public func upload<ResponseType: Decodable>(
         request: some URLRequestConvertible,
         fileUrl: URL,
@@ -290,6 +294,10 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     }
 
     /// Upload a file without decoding the response
+    ///
+    /// The method of the request is kept, but `GET`, which every new request has, is sent as `POST`.
+    /// The upload times out after the `timeoutInterval` of the request, or after one hour when that
+    /// has its default of 60 seconds.
     public func upload(
         request: some URLRequestConvertible,
         fileUrl: URL,
@@ -297,8 +305,7 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
         validStatusCode: [Int] = [200, 201]
     ) async throws -> ApiResponse {
         do {
-            let request = try createRequest(request)
-            let response = try await networkService.upload(request: request, fileUrl: fileUrl, timeout: 3600, progress: progress)
+            let response = try await networkService.upload(createRequest(request), fileUrl: fileUrl, progress: progress)
             try validateResponse(response: response, validStatusCode: validStatusCode)
             return response
         } catch {
@@ -310,7 +317,8 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     /// Send a multipart request
     ///
     /// The method and `Accept` header of the request are kept. A request that sets neither is sent
-    /// as `POST` and accepts `application/json`.
+    /// as `POST` and accepts `application/json`. The upload times out after the `timeoutInterval` of
+    /// the request, or after one hour when that has its default of 60 seconds.
     public func postMultipart<ResponseType: Decodable>(
         request: some URLRequestConvertible & MultipartBodyConvertible,
         progress: Progress? = nil,
@@ -328,7 +336,8 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     /// Send a multipart request without decoding the response
     ///
     /// The method and `Accept` header of the request are kept. A request that sets neither is sent
-    /// as `POST` and accepts `application/json`.
+    /// as `POST` and accepts `application/json`. The upload times out after the `timeoutInterval` of
+    /// the request, or after one hour when that has its default of 60 seconds.
     public func postMultipart(
         request: some URLRequestConvertible & MultipartBodyConvertible,
         progress: Progress? = nil,
@@ -342,7 +351,12 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
             var request = try createRequest(request)
             request.multipartHeaders(for: body)
 
-            let response = try await networkService.multiPartUpload(request: request, body: body, timeout: 3600, progress: progress)
+            let response = try await networkService.multiPartUpload(
+                request: request,
+                body: body,
+                timeout: request.uploadTimeout,
+                progress: progress
+            )
 
             try validateResponse(response: response, validStatusCode: validStatusCode)
 
