@@ -34,6 +34,8 @@ Keep one ``HttpClient`` for the life of the process, and open all streams on it.
 
 The streams of a client run beside its session, so `invalidate()` does not close open streams. Cancel the iterating task, or release the stream, to close it.
 
+Read events as fast as they arrive. When more than 16 MiB wait for you, the connection closes, and iteration throws `URLError.dataLengthExceedsMaximum` after it delivered what had arrived. On Apple platforms the server has to wait instead. Foundation has no way to pause a transfer on Linux.
+
 ## REST clients
 
 Clients built on RoundTripREST should call `RestClient.serverSentEvents(request:validStatusCode:)` instead. It returns the same ``ServerSentEvents`` sequence, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and throws `ApiError.invalidStatusCode` with the response body and headers. RoundTripREST's Server-sent events article covers it, including resumption with `Last-Event-ID`.

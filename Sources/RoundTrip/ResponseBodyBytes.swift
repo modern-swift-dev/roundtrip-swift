@@ -10,6 +10,8 @@ import Foundation
     /// a session delegate. The bodies of a client therefore stream on a ``BodyStreamSession``.
     ///
     /// Releasing the sequence and its iterators cancels the transfer, as `URLSession.AsyncBytes` does.
+    /// Unlike that type, it can't make the server wait for a slow reader. It fails instead when more
+    /// than ``ResponseBodyReceiver/maximumWaitingBytes`` wait.
     package struct ResponseBodyBytes: AsyncSequence, Sendable {
         package typealias Element = UInt8
         package typealias Failure = any Error
@@ -38,7 +40,7 @@ import Foundation
 
             fileprivate init(transfer: Transfer) {
                 self.transfer = transfer
-                chunks = transfer.chunks.makeAsyncIterator()
+                chunks = transfer.receiver.chunks.makeAsyncIterator()
             }
 
             package mutating func next() async throws -> UInt8? {
@@ -52,6 +54,7 @@ import Foundation
                         try Task.checkCancellation()
                         return nil
                     }
+                    transfer.receiver.didRead(next)
                     chunk = next
                     index = 0
                 }
@@ -64,11 +67,11 @@ import Foundation
     /// Owns a body transfer: cancels it when the last sequence or iterator is released.
     private final class Transfer: Sendable {
         let task: URLSessionDataTask
-        let chunks: AsyncThrowingStream<Data, any Error>
+        let receiver: ResponseBodyReceiver
 
-        init(task: URLSessionDataTask, chunks: AsyncThrowingStream<Data, any Error>) {
+        init(task: URLSessionDataTask, receiver: ResponseBodyReceiver) {
             self.task = task
-            self.chunks = chunks
+            self.receiver = receiver
         }
 
         deinit {
@@ -168,7 +171,9 @@ import Foundation
         }
 
         func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            receivers.withLock { $0[dataTask.taskIdentifier] }?.receive(data)
+            if receivers.withLock({ $0[dataTask.taskIdentifier] })?.receive(data) == false {
+                dataTask.cancel()
+            }
         }
 
         func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
@@ -184,7 +189,14 @@ import Foundation
             case received(Result<URLResponse, any Error>)
         }
 
+        /// The most bytes that may wait for the reader: 16 MiB.
+        ///
+        /// Pausing the transfer instead is not possible: resuming a task of FoundationNetworking sends
+        /// the request again.
+        static let maximumWaitingBytes = 16 << 20
+
         private let head = Mutex(Head.pending)
+        private let waitingBytes = Atomic(0)
         private let continuation: AsyncThrowingStream<Data, any Error>.Continuation
 
         /// The body, as it arrives.
@@ -215,8 +227,23 @@ import Foundation
             settle(.success(response))
         }
 
-        func receive(_ data: Data) {
+        /// Keeps data for the reader.
+        /// - returns: Whether the reader keeps up. If not, the body ends with an error after this data.
+        func receive(_ data: Data) -> Bool {
+            let waiting = waitingBytes.add(data.count, ordering: .relaxed).newValue
             continuation.yield(data)
+            guard waiting > Self.maximumWaitingBytes else {
+                return true
+            }
+            continuation.finish(throwing: URLError(.dataLengthExceedsMaximum, userInfo: [
+                NSLocalizedDescriptionKey: "The response body was read too slowly: more than 16 MiB were waiting."
+            ]))
+            return false
+        }
+
+        /// Makes room for more data.
+        func didRead(_ data: Data) {
+            waitingBytes.subtract(data.count, ordering: .relaxed)
         }
 
         func finish(_ error: any Error?) {
@@ -253,7 +280,7 @@ import Foundation
         func responseBodyBytes(for request: URLRequest) async throws -> (ResponseBodyBytes, URLResponse) {
             let receiver = ResponseBodyReceiver()
             let task = try bodyStreams.task(for: request, configuration: withSession(\.configuration), receiver: receiver)
-            let transfer = Transfer(task: task, chunks: receiver.chunks)
+            let transfer = Transfer(task: task, receiver: receiver)
 
             let response = try await withTaskCancellationHandler {
                 task.resume()

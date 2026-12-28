@@ -40,6 +40,9 @@ public struct ServerSentEvent: Sendable, Hashable {
 /// Iteration ends when the server closes the stream. An incomplete trailing event is discarded.
 /// Cancelling the iterating task closes the connection. Otherwise the connection stays open
 /// until the sequence and its iterators are released.
+///
+/// On Apple platforms the server has to wait for a slow reader. On Linux the stream fails with
+/// `URLError.dataLengthExceedsMaximum` when more than 16 MiB wait, after delivering what arrived.
 public struct ServerSentEvents: AsyncSequence {
     /// The events of the stream.
     public typealias Element = ServerSentEvent
