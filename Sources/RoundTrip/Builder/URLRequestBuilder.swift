@@ -67,7 +67,7 @@ public class URLRequestBuilder {
 
     /// Initializer
     /// - parameter baseURL: The URL to use as the basis for the request
-    /// - parameter path: The Base Path
+    /// - parameter path: The path as plain text, appended as by ``appendPath(_:)``. It can't contain a query
     public init?(baseURL: URL, path: String) {
         guard !baseURL.isFileURL, let components = URLComponents(string: baseURL.absoluteString) else {
             return nil
@@ -151,25 +151,47 @@ public extension URLRequestBuilder {
     }
 
     /// Set the path
-    /// - parameter path: The path
+    ///
+    /// The path replaces the one of the builder and starts with one `/`.
+    /// - parameter path: The path as plain text, which the builder percent-encodes. It can't contain a query:
+    ///   `?` is sent as `%3F`. Use ``addQueryParam(name:value:)`` for the query.
     /// - returns: `self`
     func setPath(_ path: String) -> Self {
         guard !path.isEmpty else {
             return self
         }
-        components.path = "/\(path)".replacingOccurrences(of: "//", with: "/")
+        join(path, to: "")
         return self
     }
 
-    /// Set the path
-    /// - parameter path: The path
+    /// Append to the path
+    ///
+    /// One `/` separates the path of the builder and `path`, whether either of them has it or not.
+    /// Escapes that the URL already has, such as `%2F`, stay as they are.
+    /// - parameter path: The path as plain text, which the builder percent-encodes. It can't contain a query:
+    ///   `?` is sent as `%3F`. Use ``addQueryParam(name:value:)`` for the query.
     /// - returns: `self`
     func appendPath(_ path: String) -> Self {
         guard !path.isEmpty else {
             return self
         }
-        components.path = "\(components.path)/\(path)".replacingOccurrences(of: "//", with: "/")
+        join(path, to: components.percentEncodedPath)
         return self
+    }
+}
+
+private extension URLRequestBuilder {
+
+    /// Joins `path`, which is plain text, to an encoded path. Reading `components.path` instead would
+    /// decode the escapes of `base`, and `%2F` would become a separator.
+    func join(_ path: String, to base: String) {
+        var argument = URLComponents()
+        argument.path = "/" + path.replacingOccurrences(of: "//", with: "/").drop { $0 == "/" }
+        var base = base[...]
+        while base.hasSuffix("/") {
+            base = base.dropLast()
+        }
+        components.percentEncodedPath = base + argument.percentEncodedPath
     }
 }
 

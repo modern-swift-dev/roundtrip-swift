@@ -24,7 +24,7 @@ public extension URLRequest {
     /// Initialize with base URL, path and query parameters
     /// - Parameters:
     ///   - baseUrl: Base URL for request
-    ///   - path: Path to append to the path of the base URL
+    ///   - path: Path to append to the path of the base URL, as plain text. It can't contain a query
     ///   - queryParams: Optional query parameters to append
     /// - Throws: URLError if URL creation fails
     init(
@@ -269,7 +269,8 @@ public extension URLComponents {
     /// gives `https://example.com/v1/users`.
     /// - Parameters:
     ///   - baseUrl: The base URL
-    ///   - path: Path to append, with or without a leading `/`. It must not be percent-encoded
+    ///   - path: Path to append, with or without a leading `/`. It is plain text: it must not be percent-encoded
+    ///     and can't contain a query, which `queryParams` adds
     ///   - queryParams: Optional query parameters to append
     /// - Returns: URL with query parameters
     /// - Throws: URLError if URL creation fails

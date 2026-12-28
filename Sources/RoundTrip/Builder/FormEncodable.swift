@@ -161,6 +161,6 @@ extension Date: FormEncodable {
     /// Returns the date in ISO 8601 form in GMT, such as `2025-01-31T14:30:00Z`, without fractions
     /// of a second.
     public func formEncodableValue() -> String {
-        ISO8601Format(.iso8601(timeZone: .gmt))
+        ISO8601Format()
     }
 }

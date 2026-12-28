@@ -173,9 +173,30 @@ import Testing
     // MARK: - Date Tests
 
     @Test func `date form encodable`() {
-        let date = Date(timeIntervalSince1970: 0)
-        let result = date.formEncodableValue()
-        #expect(result.contains("1970-01-01"))
+        #expect(Date(timeIntervalSince1970: 1_738_333_800).formEncodableValue() == "2025-01-31T14:30:00Z")
+    }
+
+    @Test func `sends a date with its time zone in queries and forms`() throws {
+        let date = Date(timeIntervalSince1970: 1_738_333_800)
+        let request = try #require(URLRequestBuilder()
+            .setHost("example.com")
+            .setMethod(.post)
+            .addQueryParam(name: "from", value: date)
+            .addQueryParams([.init(name: "to", value: date)])
+            .setBody(formEncoded: [.init(name: "at", value: date)])
+            .build())
+
+        #expect(request.url?.query(percentEncoded: true) == "from=2025-01-31T14%3A30%3A00Z&to=2025-01-31T14%3A30%3A00Z")
+        #expect(request.httpBody == Data("at=2025-01-31T14:30:00Z".utf8))
+    }
+
+    @Test func `the library reads back the date it sends`() throws {
+        let date = Date(timeIntervalSince1970: 1_738_333_800)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601WithOptionalFraction
+        let json = try JSONEncoder().encode(date.formEncodableValue())
+
+        #expect(try decoder.decode(Date.self, from: json) == date)
     }
 
     // MARK: - FormParameter Tests
