@@ -68,8 +68,8 @@
 
         convenience init(subscriber: SubscriberType, session: URLSession, request: URLRequest, data: Data, progress: Progress? = nil) {
             self.init(subscriber: subscriber, progress: progress) { subscription in
-                let task = session.uploadTask(with: request, from: data) { [weak subscription] data, response, error in
-                    subscription?.complete(response: response, error: error) { (data: data, response: $0) }
+                let task = session.uploadTask(with: request, from: data) { data, response, error in
+                    subscription.complete(response: response, error: error) { (data: data, response: $0) }
                 }
                 return (task, Int64(data.count))
             }

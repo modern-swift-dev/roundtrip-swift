@@ -86,8 +86,8 @@
         convenience init(subscriber: SubscriberType, sessionOwner: SessionOwner, request: URLRequest, destination: URL, progress: Progress? = nil, pendingUnitCount: Int64 = 1) {
             self.init(subscriber: subscriber, progress: progress) { subscription in
                 let task = try sessionOwner.withSession { session in
-                    session.downloadTask(with: request) { [weak subscription] temporaryFile, response, error in
-                        subscription?.complete(response: response, error: error) { response in
+                    session.downloadTask(with: request) { temporaryFile, response, error in
+                        subscription.complete(response: response, error: error) { response in
                             guard let temporaryFile else {
                                 throw URLError(.fileDoesNotExist)
                             }

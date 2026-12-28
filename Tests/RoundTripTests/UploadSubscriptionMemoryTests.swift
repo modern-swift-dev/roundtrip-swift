@@ -24,6 +24,28 @@
             withExtendedLifetime(subscription) {}
         }
 
+        @Test func `completion releases body while subscription is retained`() throws {
+            let released = ReleaseFlag()
+            let session = DeferredUploadSession()
+            defer { session.invalidateAndCancel() }
+            let url = try #require(URL(string: "https://example.com/upload"))
+            // The request takes the body as an autoreleased object.
+            let subscription = autoreleasepool {
+                let subscription = URLSession.DataUploadTaskSubscription(
+                    subscriber: MemoryTestSubscriber(),
+                    session: session,
+                    request: URLRequest(url: url),
+                    data: makeBody(released: released)
+                )
+                subscription.request(.max(1))
+                session.complete(response: URLResponse(url: url, mimeType: nil, expectedContentLength: 0, textEncodingName: nil))
+                return subscription
+            }
+
+            #expect(released.value.withLock { $0 })
+            withExtendedLifetime(subscription) {}
+        }
+
         @Test(arguments: [TransferKind.dataUpload, .fileUpload, .download])
         func `cancellation releases request body`(kind: TransferKind) throws {
             let released = ReleaseFlag()
@@ -62,6 +84,38 @@
                 bytes.deallocate()
                 released.value.withLock { $0 = true }
             })
+        }
+    }
+
+    /// Keeps only the completion handler of an upload. `URLSession` itself can keep the body for longer.
+    private final class DeferredUploadSession: URLSession, @unchecked Sendable {
+        private typealias Completion = @Sendable (Data?, URLResponse?, any Error?) -> Void
+
+        private let backing = URLSession(configuration: .ephemeral)
+        private let completion = Mutex<Completion?>(nil)
+
+        override func invalidateAndCancel() {
+            backing.invalidateAndCancel()
+        }
+
+        override func uploadTask(
+            with request: URLRequest,
+            from _: Data?,
+            completionHandler: @escaping @Sendable (Data?, URLResponse?, any Error?) -> Void
+        ) -> URLSessionUploadTask {
+            completion.withLock { $0 = completionHandler }
+            // A canceled task keeps this fixture independent of the network.
+            let task = backing.uploadTask(with: request, from: Data())
+            task.cancel()
+            return task
+        }
+
+        func complete(response: URLResponse) {
+            let completion = completion.withLock { completion in
+                defer { completion = nil }
+                return completion
+            }
+            completion?(Data(), response, nil)
         }
     }
 

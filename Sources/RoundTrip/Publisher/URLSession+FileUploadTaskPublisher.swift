@@ -73,8 +73,8 @@
                 guard RoundTripSupport.isReadableFile(at: file) else {
                     throw URLError(.fileDoesNotExist)
                 }
-                let task = session.uploadTask(with: request, fromFile: file) { [weak subscription] data, response, error in
-                    subscription?.complete(response: response, error: error) { (data: data, response: $0) }
+                let task = session.uploadTask(with: request, fromFile: file) { data, response, error in
+                    subscription.complete(response: response, error: error) { (data: data, response: $0) }
                 }
                 return (task, RoundTripSupport.fileSize(at: file))
             }

@@ -18,8 +18,8 @@
                 DataTaskPublisher.Output == S.Input {
                 let subscription = URLSession.TransferTaskSubscription(subscriber: subscriber, progress: nil) { [request, sessionOwner] subscription in
                     let task = try sessionOwner.withSession { session in
-                        session.dataTask(with: request) { [weak subscription] data, response, error in
-                            subscription?.complete(response: response, error: error) { (data: data ?? Data(), response: $0) }
+                        session.dataTask(with: request) { data, response, error in
+                            subscription.complete(response: response, error: error) { (data: data ?? Data(), response: $0) }
                         }
                     }
                     return (task, nil)
