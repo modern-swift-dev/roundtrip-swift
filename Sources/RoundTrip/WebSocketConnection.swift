@@ -101,7 +101,8 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
     /// - throws: `URLError.timedOut` when no pong arrives in time, `CancellationError` when the
     ///   calling task is cancelled, or the transport error, including when the connection is closed.
     public func ping(timeout: Duration = .seconds(10)) async throws {
-        let pong = PongWait()
+        // `URLSessionWebSocketTask` may never call its pong handler, so the wait ends without it.
+        let pong = OutcomeWait()
         let timer = Task {
             try await Task.sleep(for: timeout)
             pong.finish(.failure(URLError(.timedOut)))
@@ -109,7 +110,10 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
         defer { timer.cancel() }
 
         try await withTaskCancellationHandler {
-            try await pong.wait { completion in
+            try await pong.wait {
+                let completion: @Sendable (any Error?) -> Void = { error in
+                    pong.finish(error.map { .failure($0) } ?? .success(()))
+                }
                 #if os(Linux)
                     client.ping(completion)
                 #else
@@ -202,10 +206,10 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
     #endif
 }
 
-/// Waits for the first of a pong, a timeout and cancellation.
+/// Waits for the first outcome of an operation, such as a pong, a timeout or cancellation.
 ///
-/// `URLSessionWebSocketTask` may never call its pong handler, so the wait ends without it.
-private final class PongWait: Sendable {
+/// The outcome can arrive before the wait starts, which then ends at once.
+private final class OutcomeWait: Sendable {
     private enum State {
         case idle
         case waiting(CheckedContinuation<Void, any Error>)
@@ -214,9 +218,9 @@ private final class PongWait: Sendable {
 
     private let state = Mutex(State.idle)
 
-    /// Sends the ping unless the wait already finished, then waits.
-    /// - parameter send: Sends the ping, and calls its argument with the pong's outcome.
-    func wait(sending send: (@escaping @Sendable (any Error?) -> Void) -> Void) async throws {
+    /// Starts the operation unless the wait already finished, then waits.
+    /// - parameter start: Starts the operation, which later calls ``finish(_:)``
+    func wait(starting start: () -> Void) async throws {
         try await withCheckedThrowingContinuation { continuation in
             let result: Result<Void, any Error>? = state.withLock { state in
                 if case let .finished(result) = state {
@@ -229,9 +233,7 @@ private final class PongWait: Sendable {
                 continuation.resume(with: result)
                 return
             }
-            send { error in
-                self.finish(error.map { .failure($0) } ?? .success(()))
-            }
+            start()
         }
     }
 
@@ -291,51 +293,50 @@ package extension WebSocketConnection {
 #if !os(Linux)
     private extension WebSocketConnection {
         static func openTask(_ request: URLRequest, on owner: SessionOwner) async throws -> WebSocketConnection {
-            let task = try owner.withSession { $0.webSocketTask(with: request) }
             let handshake = WebSocketHandshake()
-            task.delegate = handshake
+            let task = try owner.withSession { session in
+                let task = session.webSocketTask(with: request)
+                // Before the session can be invalidated, which completes the task.
+                task.delegate = handshake
+                return task
+            }
 
             try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { continuation in
-                    handshake.start(continuation)
+                try await handshake.wait {
                     task.resume()
                 }
             } onCancel: {
                 task.cancel()
             }
 
-            return WebSocketConnection(task: task)
+            let connection = WebSocketConnection(task: task)
+            // The handshake can succeed just before the cancellation, which closes the connection.
+            if Task.isCancelled {
+                throw URLError(.cancelled)
+            }
+            return connection
         }
     }
 
-    /// Resumes the opening task once, when the handshake succeeds or the task completes first.
-    private final class WebSocketHandshake: NSObject, URLSessionWebSocketDelegate, Sendable {
-        private let continuation = Mutex<CheckedContinuation<Void, any Error>?>(nil)
+    /// Reports the end of the handshake once: it succeeds, or the task completes first.
+    final class WebSocketHandshake: NSObject, URLSessionWebSocketDelegate, Sendable {
+        private let outcome = OutcomeWait()
 
-        func start(_ continuation: CheckedContinuation<Void, any Error>) {
-            self.continuation.withLock { $0 = continuation }
+        /// Starts the handshake and waits for it. A task that completed before throws at once.
+        /// - parameter start: Resumes the task
+        func wait(starting start: () -> Void) async throws {
+            try await outcome.wait(starting: start)
         }
 
         func urlSession(_: URLSession, webSocketTask _: URLSessionWebSocketTask, didOpenWithProtocol _: String?) {
-            take()?.resume()
+            outcome.finish(.success(()))
         }
 
         func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: any Error?) {
-            guard let continuation = take() else {
-                return
-            }
-
             if let response = task.response as? HTTPURLResponse, response.statusCode != 101 {
-                continuation.resume(throwing: ApiError.invalidStatusCode(response.statusCode, ApiResponse(data: nil, response: response)))
+                outcome.finish(.failure(ApiError.invalidStatusCode(response.statusCode, ApiResponse(data: nil, response: response))))
             } else {
-                continuation.resume(throwing: error ?? URLError(.badServerResponse))
-            }
-        }
-
-        private func take() -> CheckedContinuation<Void, any Error>? {
-            continuation.withLock { continuation in
-                defer { continuation = nil }
-                return continuation
+                outcome.finish(.failure(error ?? URLError(.badServerResponse)))
             }
         }
     }

@@ -411,6 +411,41 @@
             }
         }
 
+        @Test func `opening from cancelled task throws`() async throws {
+            let server = try await WebSocketTestServer.start()
+            defer { server.stop() }
+
+            let opening = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return try await HttpClient().webSocket(request: server.url)
+            }
+
+            await #expect {
+                _ = try await opening.value
+            } throws: { error in
+                (error as? URLError)?.code == .cancelled
+            }
+        }
+
+        #if !os(Linux)
+            /// `URLSession` can report a cancelled or failed task before the opening task waits for it.
+            @Test(arguments: [URLError.Code.cancelled, .cannotConnectToHost])
+            func `handshake that completes before it starts reports the reason`(code: URLError.Code) async throws {
+                let session = URLSession(configuration: .ephemeral)
+                defer { session.invalidateAndCancel() }
+                let task = try session.webSocketTask(with: #require(URL(string: "ws://127.0.0.1/")))
+                let handshake = WebSocketHandshake()
+
+                handshake.urlSession(session, task: task, didCompleteWithError: URLError(code))
+
+                await #expect {
+                    try await handshake.wait {}
+                } throws: { error in
+                    (error as? URLError)?.code == code
+                }
+            }
+        #endif
+
         /// Expects the server to receive a client close frame with a code, and a reason when one is given.
         ///
         /// On Apple platforms, `URLSessionWebSocketTask` sometimes ends the connection without sending

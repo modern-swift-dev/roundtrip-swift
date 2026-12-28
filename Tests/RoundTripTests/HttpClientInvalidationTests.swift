@@ -106,6 +106,36 @@
             }
         }
 
+        @Test func `opening a WebSocket ends when the client is invalidated at the same time`() async throws {
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request)
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            let client = HttpClient(configuration: .ephemeral)
+
+            let isDone = Mutex(false)
+            // The workers can keep every thread of a Swift task busy.
+            Thread {
+                while !isDone.withLock(\.self) {
+                    client.invalidate(recreate: true)
+                    Thread.sleep(forTimeInterval: 50e-6)
+                }
+            }.start()
+
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0 ..< 16 {
+                    group.addTask {
+                        for _ in 0 ..< 200 {
+                            _ = try? await client.webSocket(request: server.url("/", scheme: "ws"))
+                        }
+                    }
+                }
+                await group.waitForAll()
+            }
+            isDone.withLock { $0 = true }
+        }
+
         @Test func `invalidating waits for a task that is being created`() throws {
             let owner = SessionOwner(URLSession(configuration: .ephemeral))
             let url = try #require(URL(string: "http://127.0.0.1:1/"))
