@@ -79,16 +79,21 @@ import Foundation
         }
     }
 
-    /// The session that streams the response bodies of a client.
+    /// A session that passes on the response bodies of a client as they arrive.
     ///
     /// FoundationNetworking aborts the process when it releases a session that holds an idle TLS
-    /// connection. All bodies therefore share one session, which lives as long as the client. Releasing
-    /// it lets the open streams finish.
+    /// connection. All streams of a client therefore share one session, and all its downloads another.
+    /// Both live as long as the client. Releasing one lets its open transfers finish.
     package final class BodyStreamSession: Sendable {
         private let router = BodyStreamRouter()
         private let session = Mutex<URLSession?>(nil)
+        private let isConnectionLimited: Bool
 
-        init() {}
+        /// - parameter isConnectionLimited: Whether the connection limit of the configuration applies.
+        ///   A stream keeps its connection, so a limit of 6, the default, would block the seventh one.
+        init(isConnectionLimited: Bool) {
+            self.isConnectionLimited = isConnectionLimited
+        }
 
         deinit {
             // A session retains its delegate until it is invalidated.
@@ -97,10 +102,10 @@ import Foundation
 
         /// Creates a task that reports to `receiver`.
         /// - parameter configuration: The configuration of the client, which the first task sets.
-        fileprivate func task(
+        func task(
             for request: URLRequest,
             configuration: URLSessionConfiguration,
-            receiver: ResponseBodyReceiver
+            receiver: any BodyReceiver
         ) -> URLSessionDataTask {
             let task = session.withLock { session in
                 let current = session ?? makeSession(configuration)
@@ -113,8 +118,11 @@ import Foundation
 
         private func makeSession(_ configuration: URLSessionConfiguration) -> URLSession {
             let copy = configuration.copy() as? URLSessionConfiguration ?? configuration
-            // No limit: a stream keeps its connection, so the default of 6 would block the seventh one.
-            copy.httpMaximumConnectionsPerHost = 0
+            if !isConnectionLimited {
+                copy.httpMaximumConnectionsPerHost = 0
+            }
+            // With a cache, FoundationNetworking keeps each body in memory.
+            copy.urlCache = nil
             return URLSession(configuration: copy, delegate: router, delegateQueue: nil)
         }
 
@@ -134,19 +142,31 @@ import Foundation
                 if let entry = entries.first(where: { $0.session === session }) {
                     return entry.streams
                 }
-                let streams = BodyStreamSession()
+                let streams = BodyStreamSession(isConnectionLimited: false)
                 entries.append(Entry(session: session, streams: streams))
                 return streams
             }
         }
     }
 
+    /// Receives the callbacks of one task, one after the other.
+    protocol BodyReceiver: Sendable {
+
+        func receive(_ response: URLResponse)
+
+        /// - returns: Whether to continue. If not, the task is cancelled.
+        func receive(_ data: Data) -> Bool
+
+        /// The last callback.
+        func finish(_ error: any Error?)
+    }
+
     /// Passes the callbacks of a session to the receiver of each task.
     private final class BodyStreamRouter: NSObject, URLSessionDataDelegate, Sendable {
-        private let receivers = Mutex<[Int: ResponseBodyReceiver]>([:])
+        private let receivers = Mutex<[Int: any BodyReceiver]>([:])
 
         /// Call it before the task can report anything.
-        func add(_ receiver: ResponseBodyReceiver, for task: URLSessionTask) {
+        func add(_ receiver: any BodyReceiver, for task: URLSessionTask) {
             receivers.withLock { $0[task.taskIdentifier] = receiver }
         }
 
@@ -181,8 +201,8 @@ import Foundation
         }
     }
 
-    /// Receives the response and body of one task.
-    final class ResponseBodyReceiver: Sendable {
+    /// Keeps the response and body of one task for a reader.
+    final class ResponseBodyReceiver: BodyReceiver {
         private enum Head {
             case pending
             case awaited(CheckedContinuation<URLResponse, any Error>)

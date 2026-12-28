@@ -202,7 +202,7 @@ public final class NetworkService: NSObject, NetworkServiceProtocol, @unchecked 
     private func downloadWithoutRefresh(url: URL, in directory: URL, progress: Progress?) async throws -> URL {
         do {
             return try await sessionOwner.perform { session, continuation in
-                session.downloadTask(with: URLRequest(url: url)) { tempUrl, response, error in
+                sessionOwner.fileDownloadTask(on: session, with: URLRequest(url: url)) { tempUrl, response, error in
 
                     if let response = response as? HTTPURLResponse, response.statusCode != 200 {
                         continuation.resume(

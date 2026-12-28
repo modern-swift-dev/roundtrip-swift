@@ -167,7 +167,7 @@ public final class HttpClient: Sendable {
 
         let request = try request.buildRequest(baseUrl: nil, encoder: RoundTripSupport.makeJSONEncoder())
         let response: URLResponse = try await sessionOwner.perform { session, continuation in
-            session.downloadTask(with: request) { url, response, error in
+            sessionOwner.fileDownloadTask(on: session, with: request) { url, response, error in
                 if let error {
                     continuation.resume(throwing: error)
                     return
@@ -188,11 +188,6 @@ public final class HttpClient: Sendable {
                     try FileManager.default.moveItem(at: url, to: destination)
                     continuation.resume(returning: response)
                 } catch {
-                    do {
-                        try FileManager.default.removeItem(at: url)
-                    } catch {
-                        RoundTripSupport.log(error)
-                    }
                     continuation.resume(throwing: error)
                 }
             }

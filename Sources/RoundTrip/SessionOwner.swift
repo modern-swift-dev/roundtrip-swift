@@ -37,10 +37,11 @@ package final class SessionOwner: Sendable {
         /// Streams response bodies. It outlasts every session of this owner, so that invalidating the
         /// client does not end its open streams.
         let bodyStreams: BodyStreamSession
+        let downloads = BodyStreamSession(isConnectionLimited: true)
 
         package init(_ session: URLSession) {
             state = Mutex(State(session: session))
-            bodyStreams = BodyStreamSession()
+            bodyStreams = BodyStreamSession(isConnectionLimited: false)
         }
 
         /// Creates tasks on a session that a type outside of RoundTrip owns.
@@ -209,6 +210,10 @@ package final class SessionOwner: Sendable {
         state.withLock { state in
             let configuration = state.session.configuration
             state.invalidateSession { $0.invalidateAndCancel() }
+            // A download on Linux runs on another session.
+            for task in state.performedTasks {
+                task.cancel()
+            }
             if let makeReplacement {
                 state = State(session: makeReplacement(configuration))
             } else {

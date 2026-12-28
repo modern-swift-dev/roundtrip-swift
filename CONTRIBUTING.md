@@ -12,4 +12,4 @@ RoundTrip supports watchOS 11. CI only builds and tests on Linux, so run `make a
 
 Some test files use `#if !os(watchOS)`. watchOS does not route POST and upload requests through a custom `URLProtocol`, which the Mocker-backed tests need, and it restricts the listening sockets that the loopback tests need. The other Apple platforms run those tests.
 
-On Linux, the HTTPS event stream tests create a certificate for `127.0.0.1` with `openssl` and add it to `/etc/ssl/certs` while they run, because Foundation trusts only the certificates of the system there. They need write access to that folder, which `root` has in the `swift:6.4` image. Without it they are skipped, except when `CI` is set.
+On Linux, the HTTPS event stream and download tests create a certificate for `127.0.0.1` with `openssl` and add it to `/etc/ssl/certs` while they run, because Foundation trusts only the certificates of the system there. They need write access to that folder, which `root` has in the `swift:6.4` image. Without it they are skipped, except when `CI` is set.
