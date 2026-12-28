@@ -6,6 +6,7 @@ Conform to ``URLRequestAdapter`` to derive a request with headers or other chang
 
 ```swift
 import Combine
+import Foundation
 import RoundTrip
 
 struct BearerToken: URLRequestAdapter {

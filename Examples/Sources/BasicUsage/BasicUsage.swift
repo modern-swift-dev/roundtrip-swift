@@ -1,7 +1,13 @@
-import Combine
 import Foundation
 import RoundTrip
 import RoundTripREST
+
+#if canImport(Combine)
+    import Combine
+#endif
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 
 @main
 struct BasicUsage {
@@ -40,12 +46,21 @@ struct BasicUsage {
     }
 
     private static func makeRESTClient() -> RestClient {
-        RestClient(
-            baseURLProvider: ExampleBaseURLProvider(),
-            apiKeyProvider: ExampleAPIKeyProvider(),
-            service: NetworkService(),
-            headerProvider: nil,
-            errorSubject: PassthroughSubject<ApiError, Never>()
-        )
+        #if canImport(Combine)
+            RestClient(
+                baseURLProvider: ExampleBaseURLProvider(),
+                apiKeyProvider: ExampleAPIKeyProvider(),
+                service: NetworkService(),
+                headerProvider: nil,
+                errorSubject: PassthroughSubject<ApiError, Never>()
+            )
+        #else
+            RestClient(
+                baseURLProvider: ExampleBaseURLProvider(),
+                apiKeyProvider: ExampleAPIKeyProvider(),
+                service: NetworkService(),
+                headerProvider: nil
+            )
+        #endif
     }
 }

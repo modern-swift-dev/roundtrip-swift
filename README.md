@@ -18,7 +18,8 @@ Linux differs in these ways:
 
 - RoundTrip logs errors to standard error instead of `os.Logger`, and logs no debug messages.
 - Each server-sent event stream runs on its own `URLSession`, made from the configuration of the client's session, and each WebSocket connection on its own connection. `invalidate()`, `cancelAll()` and releasing the client do not close them. Cancel the iterating task, or release the stream or connection, to close it.
-- `WebSocketConnection` runs on [SwiftNIO](https://github.com/apple/swift-nio) rather than `URLSession`, because FoundationNetworking hands WebSockets to libcurl, which most distributions, the `swift:6.3` image included, build without WebSocket support. From the session configuration it applies `httpAdditionalHeaders` and `timeoutIntervalForRequest`, which limits the handshake, but not proxies, cookies or the session delegate. TLS validates the server against the system's trust store.
+- `WebSocketConnection` runs on [SwiftNIO](https://github.com/apple/swift-nio) rather than `URLSession`, because FoundationNetworking hands WebSockets to libcurl, which some distributions build without WebSocket support. From the session configuration it applies `httpAdditionalHeaders` and `timeoutIntervalForRequest`, which limits the handshake, but not proxies, cookies or the session delegate. TLS validates the server against the system's trust store.
+- An HTTPS server whose certificate is not trusted is reported as `ApiError.networkUnreachable` or `ApiError.unknown`, not `insecureConnection`. `WebSocketConnection` does report `insecureConnection`.
 - `URLSessionWebSocketTask.CloseCode` cannot represent a close code it does not name, such as an application code from 4000 to 4999, so `WebSocketConnection.closeCode` reports such a code as `unsupportedData`.
 
 ## Install
@@ -58,17 +59,18 @@ struct User: Decodable {
     let name: String
 }
 
-let request = URLRequestBuilder(string: "https://example.com/users/42")!
-    .setMethod(.get)
+func loadUser() async throws -> User {
+    let request = URLRequestBuilder(string: "https://example.com/users/42")!
+        .setMethod(.get)
 
-let client = HttpClient()
-let response = try await client.execute(request: request)
-try response.checkForStatusCodeValidity(validStatusCode: [200])
+    let response = try await HttpClient().execute(request: request)
+    try response.checkForStatusCodeValidity(validStatusCode: [200])
 
-guard let user = response.payloadAs(User.self) else {
-    throw ApiError.responseDecodingFailed(response.data, ApiError.emptyResponseBody)
+    guard let user = response.payloadAs(User.self) else {
+        throw ApiError.responseDecodingFailed(response.data, ApiError.emptyResponseBody)
+    }
+    return user
 }
-print(user.name)
 ```
 
 ## REST request
@@ -101,16 +103,20 @@ struct User: Decodable {
     let name: String
 }
 
-let rest = RestClient(
-    baseURLProvider: APIBaseURL(),
-    apiKeyProvider: NoAPIKey(),
-    service: NetworkService(),
-    headerProvider: nil,
-    errorSubject: PassthroughSubject<ApiError, Never>()
-)
-let result: ApiOperationResult<User> = try await rest.execute(request: UserRequest(id: 42))
-print(result.value.name)
+func loadUser() async throws -> User {
+    let rest = RestClient(
+        baseURLProvider: APIBaseURL(),
+        apiKeyProvider: NoAPIKey(),
+        service: NetworkService(),
+        headerProvider: nil,
+        errorSubject: PassthroughSubject<ApiError, Never>()
+    )
+    let result: ApiOperationResult<User> = try await rest.execute(request: UserRequest(id: 42))
+    return result.value
+}
 ```
+
+On Linux, import `FoundationNetworking` instead of `Combine`, and leave out the `errorSubject` argument.
 
 ## Documentation
 

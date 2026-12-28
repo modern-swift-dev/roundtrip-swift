@@ -6,6 +6,7 @@ Define small provider types for the base URL, API key, and shared headers. Defin
 
 ```swift
 import Combine
+import Foundation
 import RoundTrip
 import RoundTripREST
 
@@ -40,6 +41,10 @@ let client = RestClient(
     errorSubject: PassthroughSubject<ApiError, Never>()
 )
 ```
+
+On Linux, import `FoundationNetworking` instead of `Combine`, and leave out the `errorSubject` argument.
+
+The client does not add the API key to requests. Read it with `apiKey()` or `requireApiKey()` and set it on the request, for example with `bearerTokenAuthorization(_:)`.
 
 Call `execute(request:validStatusCode:)` for an `ApiResponse` or give Swift a `Decodable` result type to receive an `ApiOperationResult`. The default valid status code is 200.
 

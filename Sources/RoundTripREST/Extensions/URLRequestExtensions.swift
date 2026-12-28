@@ -35,9 +35,9 @@ public extension URLRequest {
         try self.init(url: URLComponents.create(baseUrl: baseUrl, path: path, queryParams: queryParams))
     }
 
-    /// Add HTTP header to request
+    /// Sets an HTTP header, replacing its current value.
     /// - Parameters:
-    ///   - value: Header value
+    ///   - value: Header value, or `nil` to remove the header
     ///   - name: Header name
     mutating func addHeader(_ value: String?, name: String) {
         setValue(value, forHTTPHeaderField: name)

@@ -1,6 +1,6 @@
 # ``RoundTrip``
 
-Build requests and perform HTTP transfers on Apple platforms.
+Build requests and perform HTTP transfers on Apple platforms and Linux.
 
 ## Overview
 

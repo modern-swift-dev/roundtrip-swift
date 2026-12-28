@@ -27,7 +27,7 @@ Add `RoundTrip` for direct HTTP operations. Add `RoundTripREST` when requests sh
 .product(name: "RoundTripREST", package: "roundtrip-swift")
 ```
 
-RoundTrip supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux.
+RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux.
 
 ## Construct a request
 
@@ -161,7 +161,7 @@ func loadUser(using client: RestClient) async throws -> User {
 
 The client does not add the API key to requests. Read it with `apiKey()` or `requireApiKey()` and set it on the request, as `GetUser` does.
 
-`execute` accepts status `200` unless you pass `validStatusCode`. It throws `ApiError`: `invalidStatusCode` for another status, `responseDecodingFailed` when the body does not match your type, and the mapped transfer error. It also sends each `ApiError` to the error subject, so you can log errors in one place. On Linux, leave out the `errorSubject` argument.
+`execute` accepts status `200` unless you pass `validStatusCode`. It throws `ApiError`: `invalidStatusCode` for another status, `responseDecodingFailed` when the body does not match your type, and the mapped transfer error. It also sends each `ApiError` to the error subject, so you can log errors in one place. On Linux, import `FoundationNetworking` instead of `Combine`, and leave out the `errorSubject` argument.
 
 ## Next steps
 

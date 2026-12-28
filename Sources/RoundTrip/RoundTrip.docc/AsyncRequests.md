@@ -5,18 +5,26 @@
 `HttpClient.execute(request:)` returns an ``ApiResponse`` with response data, status code, MIME type, and HTTP headers.
 
 ```swift
+import Foundation
+import RoundTrip
+
 struct Profile: Decodable {
     let name: String
 }
 
-let request = URLRequestBuilder(string: "https://example.com/profile")!
-let response = try await HttpClient().execute(request: request)
-try response.checkForStatusCodeValidity(validStatusCode: [200])
+func loadProfile() async throws -> Profile {
+    let request = URLRequestBuilder(string: "https://example.com/profile")!
+    let response = try await HttpClient().execute(request: request)
+    try response.checkForStatusCodeValidity(validStatusCode: [200])
 
-guard let profile = response.payloadAs(Profile.self) else {
-    throw ApiError.responseDecodingFailed(response.data, ApiError.emptyResponseBody)
+    guard let profile = response.payloadAs(Profile.self) else {
+        throw ApiError.responseDecodingFailed(response.data, ApiError.emptyResponseBody)
+    }
+    return profile
 }
 ```
+
+Call `execute` from an `async` function. At the top level of `main.swift`, Swift can choose the Combine method of the same name.
 
 For an in-memory upload, call `upload(request:data:progress:)`. For a file, call `fileUpload(request:from:progress:)`. A file that is missing or unreadable throws `ApiError.fileNotFound`, and nothing is sent. Both return `ApiResponse`; validate the status and decode the body just as you would for a data request.
 

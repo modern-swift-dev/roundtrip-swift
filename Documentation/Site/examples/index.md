@@ -5,9 +5,9 @@ description: "RoundTrip examples for requests, uploads, downloads, streams and t
 
 Examples
 
-# Compiled examples from the repository
+# Examples
 
-The `Examples` package uses the local checkout, so its source is checked against the current API.
+The `Examples` package uses the local checkout, so its source is checked against the current API. The first two snippets below come from it. The other snippets are not compiled with the package.
 
 ## Run without network access
 
@@ -40,9 +40,11 @@ let restClient = RestClient(
 )
 ```
 
+On Linux, leave out the `errorSubject` argument.
+
 [Open the complete example source](https://github.com/modern-swift-dev/roundtrip-swift/tree/main/Examples).
 
-The tasks below are separate snippets. They assume `import Foundation`, `import RoundTrip`, and for the REST snippets `import RoundTripREST`. `client` is an `HttpClient` and `rest` is a `RestClient`, set up as in [Getting started](/docs/roundtrip-swift/documentation/getting-started/).
+The tasks below are separate snippets for the body of an `async` function. They assume `import Foundation`, `import RoundTrip`, and for the REST snippets `import RoundTripREST`. `client` is an `HttpClient` and `rest` is a `RestClient`, set up as in [Getting started](/docs/roundtrip-swift/documentation/getting-started/).
 
 ## Send a JSON body
 
