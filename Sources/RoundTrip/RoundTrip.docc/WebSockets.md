@@ -24,6 +24,8 @@ Sending and receiving are independent, so one task can send while another iterat
 
 The method throws `ApiError.invalidStatusCode`, with an `ApiResponse` holding the response headers, when the server answers the handshake with a status other than `101`. Headers from the request are sent with the handshake. The handshake is always a `GET` without a body, whatever the request sets.
 
+To offer subprotocols, set the `Sec-WebSocket-Protocol` header of the request, for example to `graphql-transport-ws, graphql-ws`. The method throws `URLError.badServerResponse` when the server picks a subprotocol that you did not offer.
+
 ## Closing
 
 Iteration ends when either side closes the connection with a close frame. Every message the server sends before its close frame arrives before iteration ends, even when the server closes right after sending. Iteration throws when the connection fails without a close frame.
@@ -60,7 +62,7 @@ The client answers the server's pings with pongs by itself while a task iterates
 
 Keep a task iterating the connection, even when you only send. On Apple platforms, `URLSessionWebSocketTask` stops reading soon after iteration does, so it leaves later server pings unanswered and ``WebSocketConnection/ping(timeout:)`` times out. On Linux, the client keeps reading until 1 MiB of messages waits for you, then stops until you iterate again. In both cases no message is lost: the server has to wait.
 
-The session's `timeoutIntervalForRequest` applies to the handshake only. An open connection never times out from inactivity, so it stays open while the server sends nothing or only pings.
+The handshake, including the connection to the server, has to finish within the `timeoutInterval` of the request if you set one, and otherwise within the session's `timeoutIntervalForRequest`. A timeout of 0 means no limit. The timeouts apply to the handshake only. An open connection never times out from inactivity, so it stays open while the server sends nothing or only pings.
 
 ## Message size
 
@@ -68,9 +70,12 @@ The client receives messages of up to 1 MiB, the default `maximumMessageSize` of
 
 ## Linux
 
-On Linux, ``WebSocketConnection`` runs on SwiftNIO instead of `URLSession`, with the same behavior, limits and errors, with three differences:
+On Linux, ``WebSocketConnection`` runs on SwiftNIO instead of `URLSession`, with the same behavior, limits and errors, with these differences:
 
 - The client always sends its close frame.
+- The handshake does not follow redirects. A redirect throws `ApiError.invalidStatusCode` with the response headers, like any other status than `101`.
+- The client sets the headers that control the handshake itself, and replaces your values: `Host`, `Connection`, `Upgrade`, `Content-Length`, `Transfer-Encoding`, and the `Sec-WebSocket-` headers other than `Sec-WebSocket-Protocol`.
+- A request timeout of 60 seconds, the default of `URLRequest`, counts as not set.
 - From the session configuration, the client applies `httpAdditionalHeaders` and `timeoutIntervalForRequest` only. It ignores proxies, cookies and the session delegate, and TLS validates the server against the system's trust store.
 - `URLSessionWebSocketTask.CloseCode` is a closed enumeration on Linux, so ``WebSocketConnection/closeCode`` reports a code it does not name, such as `1012` to `1014` or an application code from 4000 to 4999, as `unsupportedData`.
 

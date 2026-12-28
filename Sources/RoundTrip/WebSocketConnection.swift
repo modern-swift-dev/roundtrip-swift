@@ -274,7 +274,7 @@ public final class WebSocketConnection: AsyncSequence, Sendable {
 /// Waits for the first outcome of an operation, such as a pong, a timeout or cancellation.
 ///
 /// The outcome can arrive before the wait starts, which then ends at once.
-private final class OutcomeWait: Sendable {
+final class OutcomeWait: Sendable {
     private enum State {
         case idle
         case waiting(CheckedContinuation<Void, any Error>)
@@ -308,20 +308,22 @@ private final class OutcomeWait: Sendable {
     }
 
     /// Ends the wait, unless it already ended.
-    func finish(_ result: Result<Void, any Error>) {
-        let continuation = state.withLock { state -> CheckedContinuation<Void, any Error>? in
+    /// - returns: Whether this result ended the wait
+    @discardableResult func finish(_ result: Result<Void, any Error>) -> Bool {
+        let (isFirst, continuation) = state.withLock { state -> (Bool, CheckedContinuation<Void, any Error>?) in
             switch state {
                 case .idle:
                     state = .finished(result)
-                    return nil
+                    return (true, nil)
                 case let .waiting(continuation):
                     state = .finished(result)
-                    return continuation
+                    return (true, continuation)
                 case .finished:
-                    return nil
+                    return (false, nil)
             }
         }
         continuation?.resume(with: result)
+        return isFirst
     }
 }
 

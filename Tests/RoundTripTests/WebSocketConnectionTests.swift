@@ -642,6 +642,124 @@
             }
         #endif
 
+        @Test func `server receives offered subprotocols`() async throws {
+            let (offers, continuation) = AsyncStream<String?>.makeStream()
+            let server = try LoopbackServer.start { request, connection in
+                continuation.yield(request.header("Sec-WebSocket-Protocol"))
+                try connection.acceptWebSocket(request, subprotocol: "graphql-ws")
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            var request = URLRequest(url: server.url("/", scheme: "ws"))
+            request.setValue("graphql-transport-ws, graphql-ws", forHTTPHeaderField: "Sec-WebSocket-Protocol")
+
+            let socket = try await HttpClient().webSocket(request: request)
+            defer { socket.close() }
+
+            var iterator = offers.makeAsyncIterator()
+            #expect(await iterator.next() == "graphql-transport-ws, graphql-ws")
+        }
+
+        @Test(arguments: ["graphql-ws", nil])
+        func `handshake fails when server picks subprotocol that was not offered`(offer: String?) async throws {
+            let server = try LoopbackServer.start { request, connection in
+                try connection.acceptWebSocket(request, subprotocol: "mqtt")
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            var request = URLRequest(url: server.url("/", scheme: "ws"))
+            request.setValue(offer, forHTTPHeaderField: "Sec-WebSocket-Protocol")
+
+            await #expect {
+                _ = try await HttpClient().webSocket(request: request)
+            } throws: { error in
+                (error as? URLError)?.code == .badServerResponse
+            }
+        }
+
+        @Test func `cancelling while connecting throws promptly`() async throws {
+            let stalled = try StalledPort()
+            let url = try #require(URL(string: "ws://127.0.0.1:\(stalled.port)/"))
+            let opening = Task {
+                try await HttpClient().webSocket(request: url)
+            }
+            // Nothing signals that the client is connecting.
+            try await Task.sleep(for: .milliseconds(200))
+
+            let cancelled = ContinuousClock.now
+            opening.cancel()
+
+            await #expect {
+                _ = try await opening.value
+            } throws: { error in
+                (error as? URLError)?.code == .cancelled
+            }
+            #expect(ContinuousClock.now - cancelled < .seconds(5))
+        }
+
+        @Test func `connecting keeps request timeout`() async throws {
+            let stalled = try StalledPort()
+            var request = try URLRequest(url: #require(URL(string: "ws://127.0.0.1:\(stalled.port)/")))
+            request.timeoutInterval = 0.5
+
+            await #expect {
+                _ = try await HttpClient().webSocket(request: request)
+            } throws: { error in
+                (error as? URLError)?.code == .timedOut
+            }
+        }
+
+        /// Timeouts of a request and its session. The server answers after 500 ms.
+        @Test(arguments: [(5, 0.1), (0, 0.1), (60, 0)] as [(TimeInterval, TimeInterval)])
+        func `handshake outlasts smaller session timeout and has no limit for zero`(request: TimeInterval, session: TimeInterval) async throws {
+            let server = try LoopbackServer.start { request, connection in
+                Thread.sleep(forTimeInterval: 0.5)
+                try connection.acceptWebSocket(request)
+                connection.waitForClose()
+            }
+            defer { server.stop() }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = session
+            var urlRequest = URLRequest(url: server.url("/", scheme: "ws"))
+            urlRequest.timeoutInterval = request
+
+            let socket = try await HttpClient(configuration: configuration).webSocket(request: urlRequest)
+            socket.close()
+        }
+
+        #if os(Linux)
+            @Test(arguments: [
+                (60, 75, 75),
+                (60, 30, 30),
+                (90, 75, 90),
+                (30, 75, 30),
+                (0, 75, nil),
+                (60, 0, nil)
+            ] as [(TimeInterval, TimeInterval, TimeInterval?)])
+            func `request timeout applies unless it is the default`(request: TimeInterval, session: TimeInterval, expected: TimeInterval?) throws {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.timeoutIntervalForRequest = session
+                var urlRequest = try URLRequest(url: #require(URL(string: "ws://example.com")))
+                urlRequest.timeoutInterval = request
+
+                #expect(NIOWebSocketClient.handshakeTimeout(urlRequest, configuration: configuration) == expected)
+            }
+
+            /// The host is used for DNS and SNI.
+            @Test(arguments: [
+                ("ws://bücher.test/", "xn--bcher-kva.test", "xn--bcher-kva.test"),
+                ("ws://xn--bcher-kva.test:8080/", "xn--bcher-kva.test", "xn--bcher-kva.test:8080"),
+                ("ws://[::1]:8080/", "::1", "[::1]:8080"),
+                ("wss://example.com:443/", "example.com", "example.com")
+            ])
+            func `endpoint uses encoded host`(url: String, host: String, hostHeader: String) throws {
+                let endpoint = try WebSocketEndpoint(URLRequest(url: #require(URL(string: url))))
+
+                #expect(endpoint.host == host)
+                #expect(endpoint.hostHeader == hostHeader)
+            }
+        #endif
+
         /// Expects a message and a ping to fail on a connection that ended, before the ping's timeout.
         private func expectSendingFails(on socket: WebSocketConnection, sourceLocation: SourceLocation = #_sourceLocation) async {
             await #expect(throws: (any Error).self, sourceLocation: sourceLocation) {

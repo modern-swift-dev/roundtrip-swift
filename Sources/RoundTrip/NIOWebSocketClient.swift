@@ -140,62 +140,81 @@
         ///   when the calling task is cancelled, `URLError.timedOut` when the handshake outlasts the
         ///   request timeout, or another `URLError` for the transport failure.
         static func connect(_ request: URLRequest, configuration: URLSessionConfiguration) async throws -> NIOWebSocketClient {
-            let endpoint = try Endpoint(request)
-            // Capped at a day, so that a huge interval still converts to nanoseconds.
-            let seconds = min(request.timeoutInterval, configuration.timeoutIntervalForRequest, 86400)
-            let timeout = TimeAmount.nanoseconds(Int64(max(seconds, 0) * 1_000_000_000))
+            let endpoint = try WebSocketEndpoint(request)
             let head = HTTPRequestHead(
                 version: .http1_1,
                 method: .GET,
                 uri: endpoint.target,
                 headers: handshakeHeaders(request, configuration: configuration, endpoint: endpoint)
             )
-            let inbox = Inbox()
             let abort = HandshakeAbort()
+            let timer = handshakeTimeout(request, configuration: configuration).map { timeout in
+                // Capped at a day, so that a huge interval still converts to nanoseconds.
+                let timeout = TimeAmount.nanoseconds(Int64(min(timeout, 86400) * 1_000_000_000))
+                return MultiThreadedEventLoopGroup.singleton.next().scheduleTask(in: timeout) {
+                    abort.abort(URLError(.timedOut))
+                }
+            }
+            defer { timer?.cancel() }
 
-            try Task.checkCancellation(or: URLError(.cancelled))
-            let (channel, upgrade): (any Channel, EventLoopFuture<UpgradeResult>)
+            // SwiftNIO does not cancel a DNS query or a connection attempt, so another task waits for them.
+            let opening = Task {
+                defer { abort.outcome.finish(nil) }
+                return try await open(endpoint, head: head, abort: abort)
+            }
+            try await withTaskCancellationHandler {
+                try await abort.outcome.wait {}
+            } onCancel: {
+                abort.abort(URLError(.cancelled))
+            }
+            let client = try await opening.value
+            // The handshake can succeed just before the cancellation.
+            if Task.isCancelled {
+                client.close(code: .goingAway, reason: nil)
+                throw URLError(.cancelled)
+            }
+            return client
+        }
+
+        /// How long the handshake may take, or `nil` for no limit.
+        ///
+        /// The timeout of the request applies when it differs from the default of `URLRequest`.
+        static func handshakeTimeout(_ request: URLRequest, configuration: URLSessionConfiguration) -> TimeInterval? {
+            let timeout = request.timeoutInterval == 60 ? configuration.timeoutIntervalForRequest : request.timeoutInterval
+            return timeout > 0 ? timeout : nil
+        }
+
+        /// Runs the handshake until it ends or the abort closes its channels.
+        private static func open(_ endpoint: WebSocketEndpoint, head: HTTPRequestHead, abort: HandshakeAbort) async throws -> NIOWebSocketClient {
+            let inbox = Inbox()
             do {
-                (channel, upgrade) = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
-                    .connectTimeout(timeout)
+                let (channel, upgrade) = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+                    // The timer of the handshake covers connecting. SwiftNIO would stop after 10 seconds.
+                    .connectTimeout(.hours(24))
                     .connect(host: endpoint.host, port: endpoint.port) { channel in
                         channel.eventLoop.makeCompletedFuture {
-                            try (channel, configure(channel, endpoint: endpoint, head: head, inbox: inbox, abort: abort))
+                            try abort.register(channel)
+                            return try (channel, configure(channel, endpoint: endpoint, head: head, inbox: inbox, abort: abort))
                         }
                     }
-            } catch {
-                throw transportError(error)
-            }
-
-            let timer = channel.eventLoop.scheduleTask(in: timeout) {
-                abort.abort(URLError(.timedOut), channel: channel)
-            }
-            defer { timer.cancel() }
-
-            do {
-                try Task.checkCancellation(or: URLError(.cancelled))
-                let result = try await withTaskCancellationHandler {
-                    try await upgrade.get()
-                } onCancel: {
-                    abort.abort(URLError(.cancelled), channel: channel)
-                }
-                switch result {
-                    case .upgraded:
-                        return NIOWebSocketClient(channel: channel, inbox: inbox)
-                    case let .rejected(response):
-                        let head = try await response.get()
-                        throw ApiError.invalidStatusCode(Int(head.status.code), ApiResponse(data: nil, response: httpResponse(head, url: endpoint.url)))
-                }
-            } catch {
-                channel.close(promise: nil)
-                let reason = abort.reason
-                if let reason = reason as? URLError {
-                    throw reason
-                }
-                if error is ApiError {
+                do {
+                    switch try await upgrade.get() {
+                        case .upgraded:
+                            return NIOWebSocketClient(channel: channel, inbox: inbox)
+                        case let .rejected(response):
+                            let head = try await response.get()
+                            throw ApiError.invalidStatusCode(Int(head.status.code), ApiResponse(data: nil, response: httpResponse(head, url: endpoint.url)))
+                    }
+                } catch {
+                    channel.close(promise: nil)
                     throw error
                 }
-                throw error is NIOHTTPClientUpgradeError ? URLError(.badServerResponse) : transportError(reason ?? error)
+            } catch let error as ApiError {
+                throw error
+            } catch is NIOHTTPClientUpgradeError {
+                throw URLError(.badServerResponse)
+            } catch {
+                throw transportError(abort.transportFailure ?? error)
             }
         }
 
@@ -208,7 +227,7 @@
 
         private static func configure(
             _ channel: any Channel,
-            endpoint: Endpoint,
+            endpoint: WebSocketEndpoint,
             head: HTTPRequestHead,
             inbox: Inbox,
             abort: HandshakeAbort
@@ -228,8 +247,9 @@
             let upgrader = NIOTypedWebSocketClientUpgrader<UpgradeResult>(
                 maxFrameSize: maximumMessageSize,
                 enableAutomaticErrorHandling: false
-            ) { channel, _ in
+            ) { channel, response in
                 channel.eventLoop.makeCompletedFuture {
+                    try checkSubprotocol(of: response, offered: head.headers)
                     try channel.pipeline.syncOperations.addHandlers(
                         NIOWebSocketFrameAggregator(
                             minNonFinalFragmentSize: 0,
@@ -258,8 +278,17 @@
             return try pipeline.configureUpgradableHTTPClientPipeline(configuration: configuration)
         }
 
+        /// The server may pick one of the offered subprotocols, or none.
+        private static func checkSubprotocol(of response: HTTPResponseHead, offered: HTTPHeaders) throws {
+            let name = "Sec-WebSocket-Protocol"
+            let picked = response.headers[name]
+            guard picked.isEmpty || (picked.count == 1 && offered[canonicalForm: name].contains(Substring(picked[0]))) else {
+                throw URLError(.badServerResponse)
+            }
+        }
+
         /// The session's additional headers and the request's headers, without the ones the handshake sets.
-        private static func handshakeHeaders(_ request: URLRequest, configuration: URLSessionConfiguration, endpoint: Endpoint) -> HTTPHeaders {
+        private static func handshakeHeaders(_ request: URLRequest, configuration: URLSessionConfiguration, endpoint: WebSocketEndpoint) -> HTTPHeaders {
             var fields: [String: (name: String, value: String)] = [:]
             for case let (name as String, value) in configuration.httpAdditionalHeaders ?? [:] {
                 fields[name.lowercased()] = (name, "\(value)")
@@ -269,13 +298,23 @@
             }
 
             var headers = HTTPHeaders([("Host", endpoint.hostHeader)])
-            for (key, field) in fields.sorted(by: { $0.key < $1.key }) where !reservedHeaders.contains(key) && !key.hasPrefix("sec-websocket-") {
+            for (key, field) in fields.sorted(by: { $0.key < $1.key }) where !reservedHeaders.contains(key) {
                 headers.add(name: field.name, value: field.value)
             }
             return headers
         }
 
-        private static let reservedHeaders: Set<String> = ["host", "upgrade", "connection", "content-length", "transfer-encoding"]
+        private static let reservedHeaders: Set<String> = [
+            "connection",
+            "content-length",
+            "host",
+            "sec-websocket-accept",
+            "sec-websocket-extensions",
+            "sec-websocket-key",
+            "sec-websocket-version",
+            "transfer-encoding",
+            "upgrade"
+        ]
 
         private static func httpResponse(_ head: HTTPResponseHead, url: URL) -> HTTPURLResponse? {
             var fields: [String: String] = [:]
@@ -308,8 +347,10 @@
     }
 
     /// The connection details of a WebSocket URL.
-    private struct Endpoint {
+    struct WebSocketEndpoint {
         let url: URL
+
+        /// The IP address, or the host name in its encoded (punycode) form.
         let host: String
         let port: Int
         let usesTLS: Bool
@@ -325,7 +366,7 @@
         init(_ request: URLRequest) throws {
             guard let url = request.url,
                   let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
-                  let host = components.host, !host.isEmpty else {
+                  let host = components.host, let encodedHost = components.encodedHost, !host.isEmpty else {
                 throw URLError(.badURL)
             }
 
@@ -340,29 +381,57 @@
                     throw URLError(.unsupportedURL)
             }
             self.url = url
-            self.host = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+            self.host = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : encodedHost
             port = components.port ?? (usesTLS ? 443 : 80)
             let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
             target = components.percentEncodedQuery.map { "\(path)?\($0)" } ?? path
         }
     }
 
-    /// Records the first reason why a handshake can't complete.
+    /// Ends a handshake early, and records why its transport failed.
     private final class HandshakeAbort: Sendable {
-        private let error = Mutex<any Error?>(nil)
-
-        var reason: any Error? {
-            error.withLock { $0 }
+        private struct State {
+            var channels: [any Channel] = []
+            var isAborted = false
+            var transportFailure: any Error?
         }
 
-        func record(_ reason: any Error) {
-            error.withLock { $0 = $0 ?? reason }
+        private let state = Mutex(State())
+
+        /// Finishes when the handshake ends, or with the error that aborts it.
+        let outcome = OutcomeWait()
+
+        /// The first error of the transport, which explains why the handshake failed.
+        var transportFailure: any Error? {
+            state.withLock { $0.transportFailure }
         }
 
-        /// Gives up on the handshake and closes its channel.
-        func abort(_ reason: URLError, channel: any Channel) {
-            record(reason)
-            channel.close(promise: nil)
+        func recordTransportFailure(_ error: any Error) {
+            state.withLock { $0.transportFailure = $0.transportFailure ?? error }
+        }
+
+        /// Adds a channel to close when the handshake aborts. A host with several addresses gets one for each attempt.
+        func register(_ channel: any Channel) throws {
+            try state.withLock { state in
+                guard !state.isAborted else {
+                    throw URLError(.cancelled)
+                }
+                state.channels.append(channel)
+            }
+        }
+
+        /// Gives up on the handshake and closes its channels, unless the handshake already ended.
+        func abort(_ reason: URLError) {
+            guard outcome.finish(.failure(reason)) else {
+                return
+            }
+            let channels = state.withLock { state in
+                state.isAborted = true
+                return state.channels
+            }
+            for channel in channels {
+                channel.close(promise: nil)
+            }
         }
     }
 
@@ -383,7 +452,7 @@
 
         /// The transport closes the channel after an error.
         func errorCaught(context _: ChannelHandlerContext, error: any Error) {
-            abort.record(error)
+            abort.recordTransportFailure(error)
         }
 
         func channelInactive(context _: ChannelHandlerContext) {}
@@ -714,14 +783,6 @@
             let frame = WebSocketFrame(fin: true, opcode: .connectionClose, maskKey: .random(), data: data)
             context.writeAndFlush(wrapOutboundOut(frame)).whenComplete { [channel = context.channel] _ in
                 channel.close(promise: nil)
-            }
-        }
-    }
-
-    private extension Task where Success == Never, Failure == Never {
-        static func checkCancellation(or error: some Error) throws {
-            if isCancelled {
-                throw error
             }
         }
     }

@@ -38,6 +38,21 @@
 
         /// Starts listening on a free loopback port.
         package static func start(handler: @escaping Handler) throws -> LoopbackServer {
+            let (listener, address) = try listen(backlog: 16)
+            let server = LoopbackServer(listener: listener, port: UInt16(bigEndian: address.sin_port))
+            let accepting = Thread { [weak server] in
+                while let server, let descriptor = server.accept() {
+                    Thread {
+                        server.serve(LoopbackConnection(descriptor: descriptor), handler: handler)
+                    }.start()
+                }
+            }
+            accepting.start()
+            return server
+        }
+
+        /// Opens a listening socket on a free loopback port.
+        fileprivate static func listen(backlog: Int32) throws -> (listener: Int32, address: sockaddr_in) {
             let listener = socket(AF_INET, socketStreamType, 0)
             guard listener >= 0 else {
                 throw POSIXError.current
@@ -54,7 +69,7 @@
                     bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
                 }
             }
-            guard bound == 0, listen(listener, 16) == 0 else {
+            guard bound == 0, startListening(listener, backlog) == 0 else {
                 let error = POSIXError.current
                 close(listener)
                 throw error
@@ -65,17 +80,7 @@
                     getsockname(listener, $0, &length)
                 }
             }
-
-            let server = LoopbackServer(listener: listener, port: UInt16(bigEndian: address.sin_port))
-            let accepting = Thread { [weak server] in
-                while let server, let descriptor = server.accept() {
-                    Thread {
-                        server.serve(LoopbackConnection(descriptor: descriptor), handler: handler)
-                    }.start()
-                }
-            }
-            accepting.start()
-            return server
+            return (listener, address)
         }
 
         /// A URL on this server.
@@ -143,13 +148,55 @@
         }
 
         private static let shutdownBoth = Int32(SHUT_RDWR)
-        private static let socketStreamType = {
+        fileprivate static let socketStreamType = {
             #if canImport(Darwin)
                 SOCK_STREAM
             #else
                 Int32(SOCK_STREAM.rawValue)
             #endif
         }()
+    }
+
+    /// A loopback port on which connecting never completes, because the queue of its listener is full.
+    package final class StalledPort: Sendable {
+        package let port: UInt16
+        private let descriptors: [Int32]
+
+        package init() throws {
+            let (listener, address) = try LoopbackServer.listen(backlog: 1)
+            var descriptors = [listener]
+            port = UInt16(bigEndian: address.sin_port)
+            // Fill the queue until a connection waits.
+            var isWaiting = false
+            while !isWaiting, descriptors.count < 32 {
+                let client = socket(AF_INET, LoopbackServer.socketStreamType, 0)
+                descriptors.append(client)
+                _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) | O_NONBLOCK)
+                var address = address
+                _ = withUnsafePointer(to: &address) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+                var connecting = pollfd(fd: client, events: Int16(POLLOUT), revents: 0)
+                isWaiting = poll(&connecting, 1, 100) == 0
+            }
+            self.descriptors = descriptors
+            guard isWaiting else {
+                throw POSIXError(.EADDRNOTAVAIL)
+            }
+        }
+
+        deinit {
+            for descriptor in descriptors {
+                close(descriptor)
+            }
+        }
+    }
+
+    /// `listen(2)`, which ``LoopbackServer/listen(backlog:)`` hides.
+    private func startListening(_ descriptor: Int32, _ backlog: Int32) -> Int32 {
+        listen(descriptor, backlog)
     }
 
     private func acceptConnection(_ listener: Int32) -> Int32 {
@@ -303,11 +350,16 @@
         }
 
         /// Completes the WebSocket handshake of a request.
+        /// - parameter subprotocol: The subprotocol the server picks
         /// - parameter greeting: A text message to send in the same write as the handshake response
-        package func acceptWebSocket(_ request: LoopbackRequest, greeting: String? = nil) throws {
+        package func acceptWebSocket(_ request: LoopbackRequest, subprotocol: String? = nil, greeting: String? = nil) throws {
             let key = request.header("Sec-WebSocket-Key") ?? ""
             let accept = Data(SHA1.hash(Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
-            var response = Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n".utf8)
+            var response = Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n".utf8)
+            if let subprotocol {
+                response.append(Data("Sec-WebSocket-Protocol: \(subprotocol)\r\n".utf8))
+            }
+            response.append(Data("\r\n".utf8))
             if let greeting {
                 response.append(Self.frame(.text, payload: Data(greeting.utf8)))
             }
