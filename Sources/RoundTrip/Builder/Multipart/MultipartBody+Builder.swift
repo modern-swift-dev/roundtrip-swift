@@ -193,9 +193,23 @@ public extension MultipartBody {
             firstError = error
         }
 
+        /// The current size of the regular file at `url`, or at the target of a symlink.
+        ///
+        /// `URL` caches its resource values, and the attributes of a symlink describe the link, so neither
+        /// gives the number of bytes to copy.
+        private static func sizeOfRegularFile(at url: URL) throws -> UInt64 {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular,
+                  let size = attributes[.size] as? NSNumber else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            return size.uint64Value
+        }
+
         /// Add a binary payload
         ///
-        /// ``build()`` throws when the file is missing or cannot be read.
+        /// The whole file is copied, as it is now. A symlink is followed.
+        /// ``build()`` throws when the file is missing, cannot be read or is not a regular file.
         /// - parameter name: The name of the body part
         /// - parameter fileName: The filename
         /// - parameter mimeType: The mime type
@@ -214,12 +228,9 @@ public extension MultipartBody {
                 fail(ApiError.fileNotFound(file))
                 return self
             }
-            let fileSize: Int
+            let fileSize: UInt64
             do {
-                guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-                    throw CocoaError(.fileReadUnknown)
-                }
-                fileSize = size
+                fileSize = try Self.sizeOfRegularFile(at: file)
             } catch {
                 fail(error)
                 return self
@@ -241,7 +252,7 @@ public extension MultipartBody {
                     return
                 }
                 // Snapshot the length before writing headers: the source can alias this output.
-                var remainingBytes = fileSize
+                var remainingBytes = Int(fileSize)
                 while remainingBytes > 0, !closed, firstError == nil {
                     let count = input.read(baseAddress, maxLength: min(buffer.count, remainingBytes))
                     guard count > 0 else {
@@ -437,7 +448,7 @@ public extension MultipartBody {
                 if let error = firstError ?? data.currentError {
                     throw error
                 }
-                let fileSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(UInt64.init)
+                let fileSize = try Self.sizeOfRegularFile(at: url)
                 return MultipartBody(contentType: "multipart/form-data; boundary=\(boundary)", url: url, size: fileSize)
             } catch {
                 if FileManager.default.fileExists(atPath: url.path) {
