@@ -371,6 +371,18 @@ public class HttpClientDelegate: NSObject, URLSessionTaskDelegate, @unchecked Se
         }
     }
 
+    /// Follows a redirect. One that leaves the origin of the request drops the headers that can
+    /// identify the app or its user, such as API keys and cookies.
+    public func urlSession(
+        _: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(request.redirected(from: task, response: response))
+    }
+
     // Log performance information for the application HTTP Request
     #if !os(Linux)
         /// When debug logging is enabled, logs the status, method, path, response size and duration.

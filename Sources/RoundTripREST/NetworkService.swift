@@ -448,6 +448,18 @@ public final class NetworkServiceDelegate: NSObject, URLSessionTaskDelegate, @un
         override public init() {}
     #endif
 
+    /// Follows a redirect. One that leaves the origin of the request drops the headers that can
+    /// identify the app or its user, such as API keys and cookies.
+    public func urlSession(
+        _: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(request.redirected(from: task, response: response))
+    }
+
     #if canImport(Combine)
         /// Log performance information for the application HTTP Request
         public func urlSession(_: URLSession, task: URLSessionTask, didFinishCollecting _: URLSessionTaskMetrics) {

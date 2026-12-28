@@ -45,6 +45,12 @@ Call `execute(request:validStatusCode:)` for an `ApiResponse` or give Swift a `D
 
 Default headers apply only where a request does not set its own value, so a request can override them. `Accept: */*`, which `URLRequestBuilder` adds to every request, counts as not set.
 
+## Redirects
+
+A redirect that leaves the origin of the request (its scheme, host and port) drops the headers that can identify the app or its user: the default headers, API keys, `Authorization`, `Cookie` and any other header that does not describe the content. This applies to requests, uploads, event streams and WebSocket handshakes that run on `NetworkService`. A redirect within the origin keeps all headers.
+
+If an API redirects to another server that needs a credential, call that server directly. The same goes for a base URL that redirects from `http` to `https`: use the `https` address. RoundTrip's Async requests article lists what `URLSession` decides itself.
+
 ## WebSocket events
 
 Use ``RestClient/webSocket(request:)`` in new code. The WebSockets article covers it.

@@ -92,6 +92,16 @@ import Foundation
 
         func urlSession(
             _: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(request.redirected(from: task, response: response))
+        }
+
+        func urlSession(
+            _: URLSession,
             dataTask _: URLSessionDataTask,
             didReceive response: URLResponse,
             completionHandler: @Sendable @escaping (URLSession.ResponseDisposition) -> Void
