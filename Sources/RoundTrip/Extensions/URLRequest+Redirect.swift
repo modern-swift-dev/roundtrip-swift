@@ -38,32 +38,45 @@ package extension URLRequest {
             return self
         }
         var request = self
-        for name in (allHTTPHeaderFields ?? [:]).keys where !Self.neutralHeaders.contains(name.lowercased()) {
+        for name in (allHTTPHeaderFields ?? [:]).keys where !Self.isNeutralHeader(name) {
             request.setValue(nil, forHTTPHeaderField: name)
         }
         return request
     }
 
-    private func hasOrigin(of other: URL?) -> Bool {
+    /// Whether a header describes the content of a request, or opens a WebSocket, so any server can receive it.
+    static func isNeutralHeader(_ name: String) -> Bool {
+        neutralHeaders.contains(name.lowercased())
+    }
+
+    /// Whether the request goes to the scheme, host and port of a URL. A WebSocket scheme equals its HTTP one.
+    func hasOrigin(of other: URL?) -> Bool {
         guard let url, let other else {
             return false
         }
-        return url.scheme?.lowercased() == other.scheme?.lowercased()
+        return url.httpScheme == other.httpScheme
             && url.host()?.lowercased() == other.host()?.lowercased()
             && url.portOrDefault == other.portOrDefault
     }
 }
 
 private extension URL {
+    /// The lowercased scheme, with that of the HTTP handshake in place of a WebSocket scheme.
+    var httpScheme: String? {
+        switch scheme?.lowercased() {
+            case "ws": "http"
+            case "wss": "https"
+            case let scheme: scheme
+        }
+    }
+
     var portOrDefault: Int? {
         if let port {
             return port
         }
-        return switch scheme?.lowercased() {
-            case "http",
-                 "ws": 80
-            case "https",
-                 "wss": 443
+        return switch httpScheme {
+            case "http": 80
+            case "https": 443
             default: nil
         }
     }

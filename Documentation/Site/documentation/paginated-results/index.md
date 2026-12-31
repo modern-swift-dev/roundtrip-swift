@@ -48,7 +48,7 @@ func loadAllItems(using client: RestClient) async throws -> [Item] {
 
 ## Headers of the next pages
 
-`next` is a complete URL, and a `URL` is itself a request. It gets the default headers of the client, but not the headers that `FirstPage` sets itself. If a request needs a token, build a `URLRequest` from `next` and add it:
+`next` is a complete URL, and a `URL` is itself a request. It gets the default headers of the client, but not the headers that `FirstPage` sets itself. If `next` points to another server than the base URL, it gets [only some of the default headers](/docs/roundtrip-swift/documentation/rest-requests/#send-a-url). If a request needs a token, build a `URLRequest` from `next` and add it:
 
 ```swift
 func loadPage(_ next: URL, token: String, using client: RestClient) async throws -> PagedResults<Item> {

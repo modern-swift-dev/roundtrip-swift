@@ -151,6 +151,29 @@
             #expect(built.value(forHTTPHeaderField: "X-Test") == "default")
         }
 
+        @Test(arguments: [
+            ("https://rest-client.example.com/users", true),
+            ("HTTPS://REST-CLIENT.example.com:443/users", true),
+            ("wss://rest-client.example.com/socket", true),
+            ("https://other.example.com/users", false),
+            ("https://rest-client.example.com.evil.example/users", false),
+            ("https://rest-client.example.com:8443/users", false),
+            ("http://rest-client.example.com/users", false),
+            ("ws://rest-client.example.com/socket", false)
+        ])
+        func `default headers stay with the origin of the base URL`(address: String, isSameOrigin: Bool) throws {
+            let restClient = client(headers: ["X-API-Key": "secret", "Authorization": "Bearer token", "Accept-Language": "fr"])
+            var custom = try URLRequest(url: #require(URL(string: address)))
+            custom.setValue("request", forHTTPHeaderField: "X-Request")
+
+            let request = try restClient.createRequest(custom)
+
+            #expect(request.value(forHTTPHeaderField: "X-API-Key") == (isSameOrigin ? "secret" : nil))
+            #expect(request.value(forHTTPHeaderField: "Authorization") == (isSameOrigin ? "Bearer token" : nil))
+            #expect(request.value(forHTTPHeaderField: "Accept-Language") == "fr")
+            #expect(request.value(forHTTPHeaderField: "X-Request") == "request")
+        }
+
         @Test(arguments: [(nil, 3600), (60, 3600), (90, 90), (7200, 7200)] as [(TimeInterval?, TimeInterval)])
         func `uploads have an hour unless the request sets a timeout`(requested: TimeInterval?, expected: TimeInterval) async throws {
             let stub = RESTStubNetworkService()

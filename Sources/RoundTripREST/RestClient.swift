@@ -144,13 +144,19 @@ public final class RestClient: RestClientProtocol, @unchecked Sendable {
     ///
     /// Default headers apply only where the request does not set its own. `Accept: */*`, which
     /// `URLRequestBuilder` adds to every request, counts as not set.
+    ///
+    /// A request to another origin than the base URL (its scheme, host and port) gets only the default
+    /// headers that describe the content, such as `Accept`, because the others can hold a secret.
+    /// `ws` and `wss` count as `http` and `https`.
     public func createRequest(_ convertible: any URLRequestConvertible) throws -> URLRequest {
         guard let baseURL = baseURLProvider.baseURL else {
             throw ApiError.invalidURL
         }
 
         var request = try convertible.buildRequest(baseUrl: baseURL, encoder: encoder)
-        for (name, value) in headerProvider?.provideDefaultHeaders() ?? [:] {
+        let isSameOrigin = request.hasOrigin(of: baseURL)
+        for (name, value) in headerProvider?.provideDefaultHeaders() ?? [:]
+            where isSameOrigin || URLRequest.isNeutralHeader(name) {
             let requestValue = request.value(forHTTPHeaderField: name)
             let isUnset = requestValue == nil
                 || (name.lowercased() == "accept" && requestValue == URLRequestBuilder.MimeType.any.rawValue)

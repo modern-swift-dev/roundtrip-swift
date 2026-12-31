@@ -112,7 +112,7 @@ func loadFavorites(using client: RestClient) async throws -> [Item] {
 
 ## Send a URL
 
-A `URL` and a `URLRequest` are requests too. They ignore the base URL, but still get the default headers. If these hold a secret, do not pass the URL of another server.
+A `URL` and a `URLRequest` are requests too. They ignore the base URL, but still get the default headers. A URL of another server, with another scheme, host, or port than the base URL, gets only the ones that describe the content, such as `Accept`. The client keeps the others, such as an API key, for your own server. If the other server needs them, set them on a `URLRequest`.
 
 ## See also
 
