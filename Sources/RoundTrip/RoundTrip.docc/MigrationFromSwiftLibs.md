@@ -1,6 +1,6 @@
 # Migrating from SLHttp
 
-[Documentation index](<doc:RoundTrip>)
+Replace the SLHttp library of SwiftLibs with RoundTrip.
 
 RoundTrip extracts the HTTP library previously shipped as `SLHttp` in SwiftLibs. Update imports and target dependencies first:
 

@@ -1,6 +1,6 @@
 # REST cancellation and concurrency
 
-[Documentation index](<doc:RoundTripREST>)
+Cancel the requests of a service, and choose which features share one.
 
 Use `RestClient` from async tasks and propagate cancellation from the caller. A cancelled URLSession operation may surface as `ApiError.cancelled` or `URLError.cancelled` depending on the operation path.
 

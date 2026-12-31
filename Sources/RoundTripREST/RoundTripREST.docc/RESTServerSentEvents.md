@@ -1,6 +1,6 @@
 # Server-sent events
 
-[Documentation index](<doc:RoundTripREST>)
+Receive server-sent events with the base URL and headers of a REST client.
 
 Open a `text/event-stream` response with ``RestClient/serverSentEvents(request:validStatusCode:)``. This is the recommended path for REST clients. The request gets the client's base URL and default headers, plus `Accept: text/event-stream`. Iterate the result to receive each `ServerSentEvent` as the server sends it.
 

@@ -1,6 +1,6 @@
 # Getting started
 
-[Documentation index](<doc:RoundTrip>)
+Add RoundTrip to a package and send a first request.
 
 RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, the Combine API, `WSSClient`, `BackgroundHttpClient` and `ServerTrustPolicy` are unavailable, and `WebSocketConnection` runs on SwiftNIO. Keep clients for the life of the process there, because Foundation can abort the process when one is released after an HTTPS call. The README lists the differences.
 

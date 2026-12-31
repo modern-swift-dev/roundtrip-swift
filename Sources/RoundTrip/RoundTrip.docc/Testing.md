@@ -1,6 +1,6 @@
 # Testing with mocked URL loading
 
-[Documentation index](<doc:RoundTrip>)
+Test networking code with local responses instead of a server.
 
 Pass a `URLSessionConfiguration` with a custom `URLProtocol` subclass to ``HttpClient/init(configuration:)``. This keeps tests local and lets each test control the status code and body.
 

@@ -1,6 +1,6 @@
 # WebSockets
 
-[Documentation index](<doc:RoundTrip>)
+Exchange messages with a server over a WebSocket.
 
 Open a WebSocket with ``HttpClient/webSocket(request:)``. The method returns once the server accepts the handshake. Send with ``WebSocketConnection/send(_:)``, and iterate the connection to receive each ``WebSocketConnection/Message``.
 

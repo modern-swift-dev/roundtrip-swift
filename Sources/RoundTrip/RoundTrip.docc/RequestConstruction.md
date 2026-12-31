@@ -1,6 +1,6 @@
 # Request construction
 
-[Documentation index](<doc:RoundTrip>)
+Build a request from a host, path, headers, query parameters, and body.
 
 ``URLRequestBuilder`` starts with HTTPS and an `Accept: */*` header. Set the host and path, then add method, headers, query parameters, or a body.
 

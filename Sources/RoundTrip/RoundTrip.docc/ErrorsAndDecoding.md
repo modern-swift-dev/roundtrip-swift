@@ -1,6 +1,6 @@
 # Errors and decoding
 
-[Documentation index](<doc:RoundTrip>)
+Check the status of a response, decode its body, and handle failures with one error type.
 
 RoundTrip reports its library errors as ``ApiError``. URLSession failures may still arrive as their original error in async operations, so map them with `error.asApiError` when your application wants one error type.
 

@@ -1,6 +1,6 @@
 # Migrating from SLREST
 
-[Documentation index](<doc:RoundTripREST>)
+Replace the SLREST library of SwiftLibs with RoundTripREST.
 
 RoundTripREST extracts the REST library previously shipped as `SLREST` in SwiftLibs. It depends on the separate `RoundTrip` HTTP product.
 

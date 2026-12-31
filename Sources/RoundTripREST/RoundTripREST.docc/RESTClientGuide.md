@@ -1,6 +1,6 @@
 # REST client
 
-[Documentation index](<doc:RoundTripREST>)
+Configure a client with a base URL, an API key, and shared headers.
 
 Define small provider types for the base URL, API key, and shared headers. Define request values with `URLRequestConvertible`. A request receives the configured base URL and JSON encoder when the client creates it.
 

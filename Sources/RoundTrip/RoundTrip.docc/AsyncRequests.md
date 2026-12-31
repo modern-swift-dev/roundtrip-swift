@@ -1,6 +1,6 @@
 # Async requests
 
-[Documentation index](<doc:RoundTrip>)
+Send a request with async/await and read the response.
 
 `HttpClient.execute(request:)` returns an ``ApiResponse`` with response data, status code, MIME type, and HTTP headers.
 

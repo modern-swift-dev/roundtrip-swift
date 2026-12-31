@@ -1,6 +1,6 @@
 # Multipart uploads
 
-[Documentation index](<doc:RoundTrip>)
+Upload files and fields in one multipart request.
 
 ``MultipartBody/Builder`` writes the multipart body to a temporary file. Build it, upload it with `multiPartUpload`, and let the client clean it up after the transfer.
 

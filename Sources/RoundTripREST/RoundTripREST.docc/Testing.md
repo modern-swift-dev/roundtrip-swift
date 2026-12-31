@@ -1,6 +1,6 @@
 # Testing REST clients
 
-[Documentation index](<doc:RoundTripREST>)
+Test a REST client with local responses or a test double.
 
 Construct ``NetworkService`` with a `URLSessionConfiguration` whose `protocolClasses` contains a test `URLProtocol` subclass. Pass that service to ``RestClient``. See the [RoundTrip URL loading stub](https://modern-swift-dev.github.io/docs/roundtrip-swift/api/roundtrip/documentation/roundtrip/testing/) for a complete example.
 

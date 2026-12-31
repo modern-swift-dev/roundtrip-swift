@@ -1,6 +1,6 @@
 # Request adapters
 
-[Documentation index](<doc:RoundTrip>)
+Change a request, such as adding a header, before a publisher sends it.
 
 Conform to ``URLRequestAdapter`` to derive a request with headers or other changes. `URLSession.DataTaskPublisher.adapt(_:)` applies the adapter before returning a replacement publisher.
 

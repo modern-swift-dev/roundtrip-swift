@@ -1,6 +1,6 @@
 # Cancellation and concurrency
 
-[Documentation index](<doc:RoundTrip>)
+Share a client between tasks, and stop requests that are no longer needed.
 
 `HttpClient` is `Sendable` and may be shared by concurrent tasks. Treat request values and decoded models according to their own concurrency requirements.
 

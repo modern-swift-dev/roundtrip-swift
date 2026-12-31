@@ -1,6 +1,6 @@
 # WebSockets
 
-[Documentation index](<doc:RoundTripREST>)
+Open a WebSocket with the base URL and headers of a REST client.
 
 Open a WebSocket with ``RestClient/webSocket(request:)``. This is the recommended path for REST clients. The request gets the client's base URL and default headers, and an `https` base URL works without changing the scheme. The method returns once the server accepts the handshake. Send on the result, and iterate it to receive each `WebSocketConnection.Message`.
 

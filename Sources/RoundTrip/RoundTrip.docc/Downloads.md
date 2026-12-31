@@ -1,6 +1,6 @@
 # Downloads
 
-[Documentation index](<doc:RoundTrip>)
+Download a file to disk, and follow its progress.
 
 Use `download(request:to:progress:)` to move a completed download to a destination URL. The destination must be writable and should not already contain a file.
 

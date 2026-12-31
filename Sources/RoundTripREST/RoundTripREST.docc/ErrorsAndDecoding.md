@@ -1,6 +1,6 @@
 # REST errors and decoding
 
-[Documentation index](<doc:RoundTripREST>)
+See which errors a REST client throws, and when it decodes a response.
 
 ``RestClient`` checks the status codes passed in `validStatusCode` before decoding. It throws `ApiError.invalidStatusCode` for an unexpected response, `ApiError.emptyResponseBody` when there is no body to decode, and `ApiError.responseDecodingFailed` when JSON decoding fails. Declare the result as `ApiResponse` when the server sends no body or no JSON.
 

@@ -1,6 +1,6 @@
 # Server-sent events
 
-[Documentation index](<doc:RoundTrip>)
+Receive events from a server as it sends them.
 
 Open a `text/event-stream` response with ``HttpClient/serverSentEvents(request:)``. Iterate the result to receive each ``ServerSentEvent`` as the server sends it.
 
