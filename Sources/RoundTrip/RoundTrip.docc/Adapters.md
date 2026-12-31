@@ -2,7 +2,7 @@
 
 Change a request, such as adding a header, before a publisher sends it.
 
-Conform to ``URLRequestAdapter`` to derive a request with headers or other changes. `URLSession.DataTaskPublisher.adapt(_:)` applies the adapter before returning a replacement publisher.
+Conform to ``URLRequestAdapter`` to derive a request with headers or other changes. `URLSession.DataTaskPublisher.adapt(_:)` applies the adapter before returning a replacement publisher. The upload and download publishers that RoundTrip adds to `URLSession` have the same method.
 
 ```swift
 import Combine

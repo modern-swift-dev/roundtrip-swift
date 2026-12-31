@@ -5,12 +5,16 @@ Receive events from a server as it sends them.
 Open a `text/event-stream` response with ``HttpClient/serverSentEvents(request:)``. Iterate the result to receive each ``ServerSentEvent`` as the server sends it.
 
 ```swift
-let client = HttpClient()
-let request = URLRequestBuilder(string: "https://example.com/updates")!
-let events = try await client.serverSentEvents(request: request)
+import Foundation
+import RoundTrip
 
-for try await event in events where event.event == "update" {
-    print(event.data)
+func printUpdates(using client: HttpClient) async throws {
+    let request = URLRequestBuilder(string: "https://example.com/updates")!
+    let events = try await client.serverSentEvents(request: request)
+
+    for try await event in events where event.event == "update" {
+        print(event.data)
+    }
 }
 ```
 
@@ -31,16 +35,15 @@ On Apple platforms, a stream that is cut off can look complete. When a server or
 Let the server send an event that marks the end of the stream, and treat a stream that ends without it as cut off:
 
 ```swift
-var isComplete = false
-for try await event in events {
-    if event.event == "done" {
-        isComplete = true
-        break
+/// Returns whether the stream was complete. If not, resume it with the last ID.
+func printEvents(_ events: ServerSentEvents) async throws -> Bool {
+    for try await event in events {
+        if event.event == "done" {
+            return true
+        }
+        print(event.data)
     }
-    print(event.data)
-}
-if !isComplete {
-    // Resume with the last ID.
+    return false
 }
 ```
 
@@ -55,11 +58,13 @@ A stream goes on when you release its ``HttpClient``. It ends when you cancel th
 The client does not reconnect. To resume a stream, open a new one and send the last received ``ServerSentEvent/id`` in a `Last-Event-ID` header. ``ServerSentEvent/retry`` holds the reconnection delay the server last requested, if any.
 
 ```swift
-let resume = URLRequestBuilder(string: "https://example.com/updates")!
-if let id = lastEvent.id {
-    resume.addHeader("Last-Event-ID", value: id)
+func resumeUpdates(after lastEventID: String?, using client: HttpClient) async throws -> ServerSentEvents {
+    var request = URLRequestBuilder(string: "https://example.com/updates")!
+    if let lastEventID {
+        request = request.addHeader("Last-Event-ID", value: lastEventID)
+    }
+    return try await client.serverSentEvents(request: request)
 }
-let resumed = try await client.serverSentEvents(request: resume)
 ```
 
 Three details matter when you resume:
@@ -78,4 +83,4 @@ Read events as fast as they arrive. When more than 16 MiB wait for you, the conn
 
 ## REST clients
 
-Clients built on RoundTripREST should call `RestClient.serverSentEvents(request:validStatusCode:)` instead. It returns the same ``ServerSentEvents`` sequence, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and throws `ApiError.invalidStatusCode` with the response body and headers. RoundTripREST's Server-sent events article covers it, including resumption with `Last-Event-ID`.
+Clients built on RoundTripREST should call `RestClient.serverSentEvents(request:validStatusCode:)` instead. It returns the same ``ServerSentEvents`` sequence, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and throws `ApiError.invalidStatusCode` with the response body and headers. RoundTripREST's "Server-sent events with a REST client" article covers it, including resumption with `Last-Event-ID`.

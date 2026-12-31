@@ -1,10 +1,14 @@
-# WebSockets
+# WebSockets with a REST client
 
 Open a WebSocket with the base URL and headers of a REST client.
 
 Open a WebSocket with ``RestClient/webSocket(request:)``. This is the recommended path for REST clients. The request gets the client's base URL and default headers, and an `https` base URL works without changing the scheme. The method returns once the server accepts the handshake. Send on the result, and iterate it to receive each `WebSocketConnection.Message`.
 
 ```swift
+import Foundation
+import RoundTrip
+import RoundTripREST
+
 struct UpdatesSocket: URLRequestConvertible {
     func buildRequest(baseUrl: URL?, encoder: JSONEncoder) throws -> URLRequest {
         guard let baseUrl else { throw ApiError.invalidURL }
@@ -12,10 +16,12 @@ struct UpdatesSocket: URLRequestConvertible {
     }
 }
 
-let socket = try await client.webSocket(request: UpdatesSocket())
-try await socket.send(.text("subscribe"))
-for try await message in socket {
-    print(message)
+func printUpdates(using client: RestClient) async throws {
+    let socket = try await client.webSocket(request: UpdatesSocket())
+    try await socket.send(.text("subscribe"))
+    for try await message in socket {
+        print(message)
+    }
 }
 ```
 

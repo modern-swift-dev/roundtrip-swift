@@ -24,3 +24,5 @@ jobs:
         run: swift test
       - name: Build and test the examples
         run: swift test --package-path Examples
+      - name: Compile the documentation samples
+        run: bash Scripts/check-documentation-samples.sh

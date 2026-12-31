@@ -44,7 +44,7 @@ let client = RestClient(
 
 On Linux, import `FoundationNetworking` instead of `Combine`, and leave out the `errorSubject` argument.
 
-The client does not add the API key to requests. Read it with `apiKey()` or `requireApiKey()` and set it on the request, for example with `bearerTokenAuthorization(_:)`.
+The client does not add the API key to requests. Read it with `apiKey()` or `requireApiKey()` and set it on the request, for example with `bearerTokenAuthorization(_:)`. [Write requests for a REST client](https://modern-swift-dev.github.io/docs/roundtrip-swift/documentation/rest-requests/) shows this, and requests with a query or a JSON body.
 
 Call `execute(request:validStatusCode:)` for an `ApiResponse` or give Swift a `Decodable` result type to receive an `ApiOperationResult`. The default valid status code is 200.
 
@@ -60,6 +60,8 @@ If an API redirects to another server that needs a credential, call that server 
 
 ## Access tokens
 
+[Refresh an access token](https://modern-swift-dev.github.io/docs/roundtrip-swift/documentation/refreshing-tokens/) shows a complete refresher.
+
 Give ``NetworkService`` an ``AccessTokenRefresher`` to replace a `Bearer` token that the server rejects with `401`. The service sends the request again with the new token. Requests with the same failed token share one refresh, and the service remembers its result for requests whose `401` arrives later. When the new token is rejected later, the service refreshes that one.
 
 - Send the refresh request with the `execute` closure you receive. A refresher that calls the same service directly deadlocks when that request gets a `401` for the same token.
@@ -72,11 +74,15 @@ Give ``NetworkService`` an ``AccessTokenRefresher`` to replace a `Bearer` token 
 
 ## WebSocket events
 
-Use ``RestClient/webSocket(request:)`` in new code. The WebSockets article covers it.
+Use ``RestClient/webSocket(request:)`` in new code. <doc:RESTWebSockets> covers it.
 
 The Combine client is deprecated. On the main actor, create a socket with `webSocketClient(request:keepAlive:)` and keep its subscriptions alive. This factory ignores the client's base URL, default headers and access-token refresh, so the request must hold the full `ws` or `wss` URL and every header. The socket exposes its current `state`, the `$state` publisher, and the `event` publisher for incoming messages and connection events.
 
 ```swift
+let socket = try client.webSocketClient(
+    request: URL(string: "wss://example.com/updates")!,
+    keepAlive: nil
+)
 let events = socket.event.sink { event in
     switch event {
         case .connected:
@@ -97,11 +103,13 @@ Send after `connected`. A message sent while the client is not connected publish
 
 ## Uploads
 
+[Upload files with a REST client](https://modern-swift-dev.github.io/docs/roundtrip-swift/documentation/rest-uploads/) has samples.
+
 `upload(request:fileUrl:progress:validStatusCode:)` and `postMultipart(request:progress:validStatusCode:)` return a decoded `ApiOperationResult`, or an `ApiResponse` when the response has no body or is not JSON.
 
 `postMultipart` keeps the method and `Accept` header of the request, so it also sends `PUT` and `PATCH` uploads. A request that sets neither is sent as `POST` and accepts `application/json`. `upload` keeps the method too, and sends a `GET` request as `POST`.
 
-An upload times out after one hour by default. Set `timeoutInterval` on the request to change that. The value 60 is the default of every request, so it counts as not set.
+An upload times out after one hour without activity by default. Set `timeoutInterval` on the request to change that. The value 60 is the default of every request, so it counts as not set.
 
 A parent `Progress` grows by the size of the body, and its fraction reaches 1 once the response arrives. An upload that is sent again after a token refresh counts once. RoundTrip's Async requests article covers upload progress.
 

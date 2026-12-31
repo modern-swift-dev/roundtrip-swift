@@ -2,18 +2,9 @@
 
 Add RoundTrip to a package and send a first request.
 
-RoundTrip requires Swift 6.4 (Xcode 27). It supports iOS 18, macOS 15, tvOS 18, watchOS 11, visionOS 2, and Linux. On Linux, the Combine API, `WSSClient`, `BackgroundHttpClient` and `ServerTrustPolicy` are unavailable, and `WebSocketConnection` runs on SwiftNIO. Keep clients for the life of the process there, because Foundation can abort the process when one is released after an HTTPS call. The README lists the differences.
+Add the package `https://github.com/modern-swift-dev/roundtrip-swift.git` to your app or to your `Package.swift`, and add the `RoundTrip` product to the target that sends requests. The [website](https://modern-swift-dev.github.io/docs/roundtrip-swift/documentation/getting-started/) shows the manifest with the current version. For local development against a checkout, use `.package(path: "../roundtrip-swift")`.
 
-Add RoundTrip to a Swift Package Manager manifest:
-
-```swift
-.package(
-    url: "https://github.com/modern-swift-dev/roundtrip-swift.git",
-    from: "3.0.0"
-)
-```
-
-Add the `RoundTrip` product to the app target. For local development against a checkout, use `.package(path: "../roundtrip-swift")` instead.
+On Linux, a part of the API is not available, and a client has to live as long as the process. Read [Differences on Linux](https://modern-swift-dev.github.io/docs/roundtrip-swift/documentation/linux/) first.
 
 Create a request and execute it with `HttpClient` from an `async` function:
 

@@ -5,27 +5,39 @@ Download a file to disk, and follow its progress.
 Use `download(request:to:progress:)` to move a completed download to a destination URL. The destination must be writable and should not already contain a file.
 
 ```swift
-let destination = try FileManager.default
-    .url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-    .appending(path: "report.pdf")
+import Foundation
+import RoundTrip
 
-let request = URLRequestBuilder(string: "https://example.com/report.pdf")!
-let response = try await HttpClient().download(request: request, to: destination)
-print(response.statusCode)
+func downloadReport(to folder: URL, using client: HttpClient, progress: Progress) async throws -> URL {
+    let destination = folder.appending(path: "report-\(UUID().uuidString).pdf")
+    let request = URLRequestBuilder(string: "https://example.com/report.pdf")!
+    _ = try await client.download(request: request, to: destination, progress: progress)
+    return destination
+}
 ```
+
+The download counts as one unit of the parent `progress`, so create the parent with a total of 1, or with the number of downloads that share it. Leave the argument out when you do not show the progress.
 
 A status outside `200..<300` throws `ApiError.invalidStatusCode`. Its `ApiResponse` holds the headers, such as `Retry-After`, and the body of the error. A download that fails or is cancelled leaves no file behind.
 
 On Apple platforms, `download(request:destination:progress:pendingUnitCount:)` returns a Combine publisher. A status outside 200 to 299 fails with `ApiError.invalidStatusCode`, which holds the status and headers of the response. The body of a rejected response is discarded and nothing is saved at the destination, so `retry` can download the file again:
 
+<!-- separate example -->
+
 ```swift
-let cancellable = try HttpClient().download(request: request, destination: destination)
-    .retry(3)
-    .sink { completion in
-        print(completion)
-    } receiveValue: { response in
-        print(response.file?.path ?? "")
-    }
+import Combine
+import Foundation
+import RoundTrip
+
+func downloadReport(to destination: URL, using client: HttpClient) throws -> AnyCancellable {
+    try client.download(request: URL(string: "https://example.com/report.pdf")!, destination: destination)
+        .retry(3)
+        .sink { completion in
+            print(completion)
+        } receiveValue: { response in
+            print(response.file?.path ?? "")
+        }
+}
 ```
 
 A file that is already at the destination makes the download fail, and is not changed. `URLSession.downloadTaskPublisher(for:destination:progress:pendingUnitCount:)` does not check the status, and saves the body of an error response too.
@@ -41,6 +53,8 @@ Subscribe with `sink`, which receives every event. `$finishedTask.values` skips 
 ## Match transfers after a relaunch
 
 Transfers continue while the app is not running. Give each one a `taskDescription` when you start it. The system keeps it, so after a relaunch it identifies the transfer in the events and in `runningTransfers()`. Check that list before you start a transfer again:
+
+<!-- separate example -->
 
 ```swift
 import Combine
@@ -99,6 +113,8 @@ Cancel a transfer explicitly by calling `cancel()` on the `URLSessionDownloadTas
 ## Finish background events
 
 The system can launch or resume the app to report the events of a session, and waits for the app to say that it has handled them. Set `completionHandler` in the application delegate, on a client with the name and parameters that the app always uses:
+
+<!-- separate example -->
 
 ```swift
 import RoundTrip

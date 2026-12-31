@@ -5,8 +5,12 @@ Exchange messages with a server over a WebSocket.
 Open a WebSocket with ``HttpClient/webSocket(request:)``. The method returns once the server accepts the handshake. Send with ``WebSocketConnection/send(_:)``, and iterate the connection to receive each ``WebSocketConnection/Message``.
 
 ```swift
+import Foundation
+import RoundTrip
+
+let client = HttpClient()
 let request = URLRequestBuilder(string: "wss://example.com/socket")!
-let socket = try await HttpClient().webSocket(request: request)
+let socket = try await client.webSocket(request: request)
 
 let receiver = Task {
     for try await message in socket {
@@ -83,7 +87,7 @@ On Linux, ``WebSocketConnection`` runs on SwiftNIO instead of `URLSession`, with
 
 ## REST clients
 
-Clients built on RoundTripREST should call `RestClient.webSocket(request:)` instead. It returns the same ``WebSocketConnection``, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and sends errors to the client's error subject. RoundTripREST's WebSockets article covers it.
+Clients built on RoundTripREST should call `RestClient.webSocket(request:)` instead. It returns the same ``WebSocketConnection``, adds the client's base URL and default headers, runs on the `NetworkService` session with its access-token refresh, and sends errors to the client's error subject. RoundTripREST's "WebSockets with a REST client" article covers it.
 
 ## Combine
 
@@ -91,11 +95,15 @@ Clients built on RoundTripREST should call `RestClient.webSocket(request:)` inst
 
 Existing code receives connection and message events through Combine:
 
+<!-- separate example -->
+
 ```swift
 import Combine
+import RoundTrip
 
+let client = HttpClient()
 let request = URLRequestBuilder(string: "wss://example.com/socket")!
-let socket = try HttpClient().webSocketClient(request: request)
+let socket = try client.webSocketClient(request: request)
 let events = socket.event.sink { event in
     switch event {
         case .connected:

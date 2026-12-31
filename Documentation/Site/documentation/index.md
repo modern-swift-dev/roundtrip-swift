@@ -1,32 +1,20 @@
 ---
-title: "RoundTrip documentation"
-description: "RoundTrip guides and generated DocC API references."
+title: "Documentation"
+description: "This page has moved. The sidebar lists every RoundTrip guide."
+moved: true
 ---
 
-Documentation
+<a id="guides-and-api-references"></a>
 
-# Guides and API references
+# Documentation
 
-## Getting started
+The sidebar now lists every guide and API reference. Good places to start:
 
-Install one or both products, construct a request, and execute it.
+- <a id="getting-started"></a>[Getting started](/docs/roundtrip-swift/documentation/getting-started/)
+- <a id="examples"></a>[Write requests for a REST client](/docs/roundtrip-swift/documentation/rest-requests/)
+- [Differences on Linux](/docs/roundtrip-swift/documentation/linux/)
 
-[Read the guide](/docs/roundtrip-swift/documentation/getting-started/)
+## API reference
 
-## Examples
-
-Compare direct HTTP calls with a configured REST client.
-
-[Read the examples](/docs/roundtrip-swift/examples/)
-
-## RoundTrip
-
-Generated DocC for request builders, clients, responses, headers, and methods.
-
-[Open the API reference](/docs/roundtrip-swift/api/roundtrip/documentation/roundtrip/)
-
-## RoundTripREST
-
-Generated DocC for REST clients, providers, results, and API errors.
-
-[Open the API reference](/docs/roundtrip-swift/api/roundtrip-rest/)
+- <a id="roundtrip"></a>[RoundTrip](/docs/roundtrip-swift/api/roundtrip/documentation/roundtrip/)
+- <a id="roundtriprest"></a>[RoundTripREST](/docs/roundtrip-swift/api/roundtrip-rest/documentation/roundtriprest/)

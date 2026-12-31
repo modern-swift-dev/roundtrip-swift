@@ -28,15 +28,18 @@ func loadProfile() async throws -> Profile {
 
 Call `execute` from an `async` function. At the top level of `main.swift`, Swift can choose the Combine method of the same name.
 
-For an in-memory upload, call `upload(request:data:progress:)`. For a file, call `fileUpload(request:from:progress:)`. A file that is missing or unreadable throws `ApiError.fileNotFound`, and nothing is sent. Both return `ApiResponse`; validate the status and decode the body just as you would for a data request.
+For an in-memory upload, call `upload(request:data:progress:)`. For a file, call `fileUpload(request:from:progress:)`. A file that is missing or unreadable throws `ApiError.fileNotFound`, and nothing is sent. Both return `ApiResponse`; validate the status and decode the body as you would for a data request.
 
 ## Upload progress
 
 Pass a parent `Progress` to an upload to follow it. The total of the parent grows by the size of the body in bytes, so create it with a total of 0. Its fraction moves from 0 to 1 and reaches 1 once the response arrives. Uploads that run at the same time can share a parent. Cancelling the parent cancels the upload.
 
 ```swift
-let progress = Progress(totalUnitCount: 0)
-let response = try await HttpClient().fileUpload(request: request, from: fileURL, progress: progress)
+func sendReport(_ file: URL, progress: Progress) async throws -> ApiResponse {
+    let request = URLRequestBuilder(string: "https://example.com/reports")!
+        .setMethod(.post)
+    return try await client.fileUpload(request: request, from: file, progress: progress)
+}
 ```
 
 On Linux, Foundation does not report the bytes it sends, so the fraction stays at 0 until the upload ends.

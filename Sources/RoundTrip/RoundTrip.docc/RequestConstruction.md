@@ -2,9 +2,12 @@
 
 Build a request from a host, path, headers, query parameters, and body.
 
-``URLRequestBuilder`` starts with HTTPS and an `Accept: */*` header. Set the host and path, then add method, headers, query parameters, or a body.
+A new ``URLRequestBuilder`` uses HTTPS and has an `Accept: */*` header. Set the host and path, then add method, headers, query parameters, or a body.
 
 ```swift
+import Foundation
+import RoundTrip
+
 struct CreateUser: Encodable {
     let name: String
 }
@@ -26,9 +29,18 @@ A `Date` in a query or form is sent in ISO 8601 form in GMT, such as `2025-01-31
 
 The builder sends a body with `POST`, `PUT`, `PATCH` and `DELETE`. With `GET`, the default, or another method, `build()` leaves out the body, and `Content-Length` and `Content-Type` with it. A file-backed multipart body keeps its headers, because the client uploads the file.
 
-`setBody(_:)` takes `Data` as it is and encodes any other `Encodable` value as JSON. A `Data?` does not compile: unwrap it first. `setBody(formEncoded: [])` sends an empty form.
+`setBody(_:)` takes `Data` as it is and encodes any other `Encodable` value as JSON. For JSON, it sets `Content-Type` and `Content-Length`. A `Data?` does not compile: unwrap it first. `setBody(formEncoded: [])` sends an empty form.
 
-For a partial update, give the properties of the body the type ``PatchableValue``. An `.unmodified` property is left out of the JSON, and `.deleted` sends `null`. Encoding `.unmodified` where a key can't be left out, as in an array, throws `EncodingError.invalidValue`.
+```swift
+let login = URLRequestBuilder(string: "https://example.com/login")!
+    .setMethod(.post)
+    .setBody(formEncoded: [
+        .init(name: "user", value: "ada"),
+        .init(name: "remember", value: true)
+    ])
+```
+
+For a partial update, give the properties of the body the type ``PatchableValue``. [Send a partial update](https://modern-swift-dev.github.io/docs/roundtrip-swift/documentation/partial-updates/) shows how.
 
 Header names are case-insensitive: setting `accept` replaces the default `Accept: */*`. `.acceptLanguage(Locale)` sends the BCP 47 identifier without its Unicode extension, such as `zh-Hans-HK`.
 

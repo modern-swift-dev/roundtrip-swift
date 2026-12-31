@@ -1,10 +1,14 @@
-# Server-sent events
+# Server-sent events with a REST client
 
 Receive server-sent events with the base URL and headers of a REST client.
 
 Open a `text/event-stream` response with ``RestClient/serverSentEvents(request:validStatusCode:)``. This is the recommended path for REST clients. The request gets the client's base URL and default headers, plus `Accept: text/event-stream`. Iterate the result to receive each `ServerSentEvent` as the server sends it.
 
 ```swift
+import Foundation
+import RoundTrip
+import RoundTripREST
+
 struct UpdatesRequest: URLRequestConvertible {
     var lastEventID: String?
 
@@ -16,9 +20,11 @@ struct UpdatesRequest: URLRequestConvertible {
     }
 }
 
-let events = try await client.serverSentEvents(request: UpdatesRequest())
-for try await event in events where event.event == "update" {
-    print(event.data)
+func printUpdates(using client: RestClient) async throws {
+    let events = try await client.serverSentEvents(request: UpdatesRequest())
+    for try await event in events where event.event == "update" {
+        print(event.data)
+    }
 }
 ```
 
@@ -49,7 +55,9 @@ On Apple platforms, releasing the ``RestClient`` or its ``NetworkService`` ends 
 The client does not reconnect, and `ServerSentEvent.retry` is informational. To resume, open a new stream whose request sends the last received `ServerSentEvent.id` in a `Last-Event-ID` header:
 
 ```swift
-let resumed = try await client.serverSentEvents(request: UpdatesRequest(lastEventID: lastEvent.id))
+func resumeUpdates(after lastEventID: String?, using client: RestClient) async throws -> ServerSentEvents {
+    try await client.serverSentEvents(request: UpdatesRequest(lastEventID: lastEventID))
+}
 ```
 
 Three details matter when you resume:
