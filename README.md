@@ -12,7 +12,7 @@ Add the package:
 dependencies: [
     .package(
         url: "https://github.com/modern-swift-dev/roundtrip-swift.git",
-        from: "3.0.0"
+        from: "4.0.0"
     )
 ]
 ```
